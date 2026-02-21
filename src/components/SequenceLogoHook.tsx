@@ -136,11 +136,16 @@ export function SequenceLogo(props: ISequenceLogoProps) {
         const queryLetter = alignment.getQuery().sequence[pos.valueOf()];
         const consensusLetter = alignment.getConsensus().sequence[pos.valueOf()];
 
+        // count only non-gap residues at this position
+        const nonGapCount = Object.values(letterCounts).reduce(
+          (sum, c) => sum + c, 0
+        );
+
         return Object.entries(letterCounts)
           .map(([letter, count]) => {
             return {
               count: count,
-              frequency: count / numberSequences,
+              frequency: nonGapCount > 0 ? count / nonGapCount : 0,
               letter: {
                 letter: letter,
                 classNames: getLetterClassNames(
