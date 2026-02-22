@@ -224,7 +224,7 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
             return (
               <>
                 <div className={`${className} header`} ref={headerRef} style={{
-                  //display: !showHeader ? "none" : undefined,
+                  display: !showHeader ? "none" : undefined,
                   top: `-${HEADER_HEIGHT}px`,
                   height: `${HEADER_HEIGHT}px`,
                   lineHeight: `${HEADER_HEIGHT}px`,

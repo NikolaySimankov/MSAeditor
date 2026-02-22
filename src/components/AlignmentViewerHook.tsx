@@ -519,6 +519,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     const annotationFields = alignment.getAnnotationFields();
     const sequences = alignment.getSequences(sortBy);
     for (const key of Object.keys(annotationFields)) {
+      if (key !== DEFAULT_ANNOTATION_FIELDS.ID) continue; // only show ID column
       toreturn[key] = {
         key,
         initialColumnName: annotationFields[key].name,
@@ -572,6 +573,12 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                 alignmentUUID={alignmentUUID}
                 rowHeight={residueHeight}
                 fontSize={fontSize}
+                columnWidthParams={{
+                  type: "adjustable-width",
+                  startingWidth: 150,
+                  minWidth: 60,
+                  maxWidth: 300,
+                }}
                 verticalVirtualization={{
                   virtualization: yViewportResponderVirtualization,
                   scrollbar: ScrollbarOptions.NeverOn
