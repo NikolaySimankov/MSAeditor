@@ -7,7 +7,6 @@ import { BLOSUM62 } from "./BLOSUM";
 
 
 export interface SequenceSorterInstance extends IPropObjectInstanceInList {
-  targetAlignmentType: "aminoacid" | "nucleotide" | "both";
   sortFn: (
     sequencesAsInput: ISequence[],
     alignment: Alignment
@@ -57,7 +56,7 @@ export const SequenceSorter = (() => {
     return score;
   }
 
-  
+
   //
   //
   // AVAILBLE SORT TYPES WITH FUNCTIONS
@@ -68,30 +67,27 @@ export const SequenceSorter = (() => {
     INPUT: {
       key: "as-input",
       description: "As input",
-      targetAlignmentType: "both",
       sortFn: (sequencesAsInput, alignment) => sequencesAsInput
-     } satisfies SequenceSorterInstance,
-    
+    } satisfies SequenceSorterInstance,
+
     HAMMING_DIST_QUERY: {
       key: "hamming-dist-to-query",
       description: "Hamming distance to query sequence",
-      targetAlignmentType: "both",
       sortFn: (sequences, alignment) => {
-          const querySeq = alignment.getQuery();
-          return sequences
-            .map((s) => s) //copy list
-            .sort((seq1, seq2) => {
-              const dist1 = hammingDistance(querySeq, seq1);
-              const dist2 = hammingDistance(querySeq, seq2);
-              return dist1 - dist2;
-            });
-        }
+        const querySeq = alignment.getQuery();
+        return sequences
+          .map((s) => s) //copy list
+          .sort((seq1, seq2) => {
+            const dist1 = hammingDistance(querySeq, seq1);
+            const dist2 = hammingDistance(querySeq, seq2);
+            return dist1 - dist2;
+          });
+      }
     } satisfies SequenceSorterInstance,
-    
+
     HAMMING_DIST_CONSENSUS: {
       key: "hamming-dist-to-consensus",
       description: "Hamming distance to consensus sequence",
-      targetAlignmentType: "both",
       sortFn: (sequences, alignment) => {
         const consensusSeq = alignment.getConsensus();
         return sequences
@@ -101,13 +97,12 @@ export const SequenceSorter = (() => {
             const dist2 = hammingDistance(consensusSeq, seq2);
             return dist1 - dist2;
           });
-        }
+      }
     } satisfies SequenceSorterInstance,
-    
+
     BLOSUM62_SCORE_QUERY: {
       key: "blosum-score-to-query",
       description: "BLOSUM62 score to query sequence",
-      targetAlignmentType: "aminoacid",
       sortFn: (sequences, alignment) => {
         const querySeq = alignment.getQuery();
         return sequences
@@ -117,13 +112,12 @@ export const SequenceSorter = (() => {
             const dist2 = blosumScore(querySeq, seq2);
             return dist2 - dist1; //reverse from distance
           });
-        }
+      }
     } satisfies SequenceSorterInstance,
-    
+
     BLOSUM62_SCORE_CONSENSUS: {
       key: "blosum-score-to-consensus",
       description: "BLOSUM62 score to consensus sequence",
-      targetAlignmentType: "aminoacid",
       sortFn: (sequences, alignment) => {
         const consensusSeq = alignment.getConsensus();
         return sequences
@@ -133,44 +127,16 @@ export const SequenceSorter = (() => {
             const dist2 = blosumScore(consensusSeq, seq2);
             return dist2 - dist1; //reverse from distance
           });
-        }
+      }
     } satisfies SequenceSorterInstance,
   };
-  
+
   // 
   // 
   // LIST OF ALL AVAILABLE OPTIONS
   // 
   // 
-  const propListObj = IListOfPropObjects(Object.values(propList));
-
-  const aminoAcidSorters = propListObj.list.reduce((
-    acc, seqSort
-  ) => {
-    if (
-      (seqSort as SequenceSorterInstance).targetAlignmentType === "aminoacid" ||
-      (seqSort as SequenceSorterInstance).targetAlignmentType === "both"
-    ) {
-      acc.push(seqSort as SequenceSorterInstance);
-    }
-    return acc;
-  }, [] as SequenceSorterInstance[]);
-
-  const nucleotideSorters = propListObj.list.reduce((
-    acc, seqSort
-  ) => {
-    if (
-      (seqSort as SequenceSorterInstance).targetAlignmentType === "nucleotide" ||
-      (seqSort as SequenceSorterInstance).targetAlignmentType === "both"
-    ) {
-      acc.push(seqSort as SequenceSorterInstance);
-    }
-    return acc;
-  }, [] as SequenceSorterInstance[]);
-
   return {
-    ALL_AMINO_ACID_SORTERS: aminoAcidSorters,
-    ALL_NUCLEOTIDE_SORTERS: nucleotideSorters,
     ...propList,
     ...IListOfPropObjects<SequenceSorterInstance>(Object.values(propList))
   };

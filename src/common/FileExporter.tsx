@@ -13,16 +13,13 @@ import {
   AminoAcidAlignmentTypeInstance, 
   AminoAcidColorSchemes, 
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance, 
-  NucleotideColorSchemes, 
   PositionsToStyle, 
   PositionsToStyleInstance, 
   ResidueColoring, 
   ResidueColoringInstance, 
   resiClassPrefix 
 } from "./MolecularStyles";
-import { AminoAcid, Nucleotide } from "./Residues";
+import { AminoAcid } from "./Residues";
 import { startEndIdxToArray } from "./Utils";
 import { SequenceSorterInstance } from "./AlignmentSorter";
 
@@ -73,9 +70,8 @@ export function downloadBarplotSVG(props: {
 export function downloadLogoSVG(props: {
   svgId: string;
   alignment: Alignment;
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
   positionalAxis?: {
     numPos: number;
@@ -334,9 +330,8 @@ const getBarplotSvgString = (props: {
 const getLogoSvgString = (props: {
   svgId: string,
   alignment: Alignment, 
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance,
   width?: number;
   height?: number;
@@ -351,15 +346,13 @@ const getLogoSvgString = (props: {
     svgId,
     alignmentType,
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
     positionsToStyle,
     width,
     height,
     positionalAxis
   } = props;
 
-  const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-    ? aaColorScheme : ntColorScheme;
+  const colorScheme = aaColorScheme;
   
   //const svgLogoElements = document.getElementsByClassName("av2-sequence-logo");
   const svgLogoElement = document.getElementById(svgId);
@@ -384,9 +377,7 @@ const getLogoSvgString = (props: {
   //
   // 2. iterate and set style on every path based on attached classes and positionsToStyle
   //
-  const moleculeClass = alignmentType === AlignmentTypes.AMINOACID 
-    ? AminoAcid 
-    : Nucleotide;
+  const moleculeClass = AminoAcid;
 
   const defaultColor = moleculeClass.UNKNOWN.colors.get(
     colorScheme
@@ -540,11 +531,10 @@ const getStylesheet = () => {
 const getFullViewportSvgString = (props: {
   alignment: Alignment;
   sortBy: SequenceSorterInstance;
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   positionsToStyle: PositionsToStyleInstance;
   residueColoring: ResidueColoringInstance;
   aaColorScheme: AminoacidColorSchemeInstance;
-  ntColorScheme: NucleotideColorSchemeInstance;
 
   logoSvgId?: string; // undefined means don't render
   barplots?: {
@@ -570,7 +560,6 @@ const getFullViewportSvgString = (props: {
     sortBy,
     alignmentType, 
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
     positionsToStyle, 
     residueColoring, 
     logoSvgId,
@@ -590,8 +579,7 @@ const getFullViewportSvgString = (props: {
     gapBetweenPlots = 5
   } = props;
 
-  const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-    ? aaColorScheme : ntColorScheme;
+  const colorScheme = aaColorScheme;
 
   const startSeqIdx = startIdx;
   const endSeqIdx = endIdx !== undefined 
@@ -661,9 +649,7 @@ const getFullViewportSvgString = (props: {
   }
 
   //load style stuff
-  const moleculeClass = alignmentType === AlignmentTypes.AMINOACID 
-    ? AminoAcid 
-    : Nucleotide;
+  const moleculeClass = AminoAcid;
   
   const exportedPlusQueryConsSeqs = [
     ...(!includeQuery ? [] : [alignment.getQuery()]),
@@ -769,7 +755,6 @@ const getFullViewportSvgString = (props: {
           alignment: alignment, 
           alignmentType: alignmentType,
           aaColorScheme: aaColorScheme,
-          ntColorScheme: ntColorScheme,
           positionsToStyle: positionsToStyle,
           height: logoHeight,
           width: alignment.getSequenceLength() * moleculeWidth

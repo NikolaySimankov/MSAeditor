@@ -1,14 +1,11 @@
 import { generateUUIDv4 } from "./Utils";
-import { AminoAcid, ICombinedColor, Nucleotide } from "./Residues";
+import { AminoAcid, ICombinedColor } from "./Residues";
 import { SequenceSorter, SequenceSorterInstance } from "./AlignmentSorter";
 import {
   AlignmentTypes,
   AminoAcidAlignmentTypeInstance,
   AminoAcidColorSchemes,
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance,
-  NucleotideColorSchemes,
   PositionsToStyle,
   PositionsToStyleInstance,
   ResidueColoringInstance,
@@ -123,7 +120,6 @@ const countCharacterCodes = (
 export class Alignment {
   private uuid: string;
   private name: string;
-  private predictedNT: boolean;
   private numberDuplicateSequencesInAlignment: number;
   private numberRemovedDuplicateSequences: number;
   private sortedSequencesCache: Map<SequenceSorterInstance, ISequence[]>;
@@ -239,7 +235,6 @@ export class Alignment {
             [DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID]:"query",
           }
         }; //empty alignment
-    this.predictedNT = true;
 
 
     start = new Date();
@@ -322,19 +317,6 @@ export class Alignment {
       },
       {} as { [letter: string]: number }
     );
-
-    //predict whether a sequence is nt or aa - if no characters are
-    //outside the Nucleotide codes, then call nt, otherwise aa.
-    this.predictedNT = allUniqueChars.find((letter) => {
-      const isLowerAlpha = letter.match(/[a-z]/);
-      const isUpperAlpha = letter.match(/[A-Z]/);
-      if (isUpperAlpha || isLowerAlpha) {
-        return (
-          Nucleotide.fromSingleLetterCode(letter) === Nucleotide.UNKNOWN
-        );
-      }
-      return false;
-    }) ? false : true;
 
     //extract all the upper letter characters
     this.allUpperAlphaLettersInAlignmentSorted = allUniqueChars.reduce((
@@ -434,28 +416,20 @@ export class Alignment {
   }
 
   /**
-   * Is this alignment predicted to be nucleotides?
-   * @returns true if it is predicted to be nucleotide sequences.
+   * Returns the alignment type (always amino acid).
    */
-  getPredictedType(): AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance {
-    return this.predictedNT
-      ? AlignmentTypes.NUCLEOTIDE
-      : AlignmentTypes.AMINOACID;
+  getPredictedType(): AminoAcidAlignmentTypeInstance {
+    return AlignmentTypes.AMINOACID;
   }
 
   /**
-   * Returns a default nucleotide or amino acid style for this alignment,
-   * predicted from the sequence itself.
+   * Returns a default amino acid style for this alignment.
    
-  getDefaultStyle(): AminoAcidAlignmentStyle | NucleotideAlignmentStyle {
-    return this.predictedNT
-      ? new NucleotideAlignmentStyle()
-      : new AminoAcidAlignmentStyle();
+  getDefaultStyle(): AminoAcidAlignmentStyle {
+    return new AminoAcidAlignmentStyle();
   }*/
-  getDefaultColorScheme(): AminoacidColorSchemeInstance | NucleotideColorSchemeInstance {
-    return this.predictedNT
-      ? NucleotideColorSchemes.list[0]
-      : AminoAcidColorSchemes.list[0];
+  getDefaultColorScheme(): AminoacidColorSchemeInstance {
+    return AminoAcidColorSchemes.list[0];
   }
 
   /**
@@ -694,35 +668,29 @@ export class Alignment {
     sequences: string[];
     querySequence: string;
     consensusSequence: string;
-    alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+    alignmentType: AminoAcidAlignmentTypeInstance;
     positionsToStyle: PositionsToStyleInstance;
     residueColoring: ResidueColoringInstance;
     aaColorScheme?: AminoacidColorSchemeInstance;
-    ntColorScheme?: NucleotideColorSchemeInstance;
   }) =>{
     const {
       allPossibleChars,
       sequences,
       querySequence,
       consensusSequence,
-      alignmentType,
       positionsToStyle,
       residueColoring,
       aaColorScheme = AminoAcidColorSchemes.list[0],
-      ntColorScheme = NucleotideColorSchemes.list[0]
     } = props;
 
-    const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-      ? aaColorScheme : ntColorScheme;
+    const colorScheme = aaColorScheme;
 
     if(sequences.length < 1){
       return {};
     }
 
     //iterate all sequences and count unique characters
-    const moleculeClass = alignmentType === AlignmentTypes.AMINOACID 
-      ? AminoAcid 
-      : Nucleotide;
+    const moleculeClass = AminoAcid;
     const UNKNOWN_COLORS = moleculeClass.UNKNOWN.colors.get(
         colorScheme
       )!.get(

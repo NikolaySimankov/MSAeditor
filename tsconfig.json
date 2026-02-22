@@ -22,7 +22,6 @@
     "src/components/alignment-details",
     "src/components/alignment-metadata",
     "src/components/layout",
-    "src/components/minimap",
     "src/components/search",
     "src/components/settings",
     "src/components/virtualization",

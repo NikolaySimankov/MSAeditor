@@ -44,13 +44,11 @@ export type IAlignmentViewerLayoutProps = {
   query?: IMetadataContentAndHeight,
   positionalAxis?: IMetadataContentAndHeight,
   logoPlot?: IMetadataAndContent,
-  minimapPlot?: React.JSX.Element,
 
   showConsensus: boolean,
   showQuery: boolean,
   showPositionalAxis: boolean,
   showLogoPlot: boolean,
-  showMinimap: boolean,
 
   //misc
   titleFontSize: number;
@@ -73,13 +71,6 @@ const defaultProps = {
   //element sizing
   resizeBarSizePx: 4, //width of resize bar (or height if we implement later)
   metadataSizing: {
-    type: "adjustable-width", 
-    startingWidth: 150,
-    minWidth: 100, 
-    maxWidth: 400
-  } as IFixedWidth | IAdjustableWidth,
-
-  minimapSizing: {
     type: "adjustable-width", 
     startingWidth: 100,
     minWidth: 100, 
@@ -116,20 +107,17 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     consensus,
     query,
     positionalAxis,
-    minimapPlot,
 
     showConsensus,
     showQuery,
     showPositionalAxis,
     showLogoPlot,
-    showMinimap,
 
     //misc
     showMetadata,
 
     //layout sizing
     metadataSizing,
-    minimapSizing,
 
     barplotSizing,
     logoSizing,
@@ -153,12 +141,6 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
       ? metadataSizing.width
       : metadataSizing.startingWidth;
 
-  const minimapStartingWidth = !showMinimap 
-    ? 100 //won't be shown though so doesn't matter what is here
-    : minimapSizing.type === "fixed-width"
-      ? minimapSizing.width
-      : minimapSizing.startingWidth;
-
   const barplotStartingHeight = barplotSizing.type === "fixed-height" 
     ? barplotSizing.height
     : barplotSizing.startingHeight;
@@ -172,7 +154,6 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [metadataWidth, setMetadataWidth] = useState<number>(metadataStartingWidth);
-  const [minimapWidth, setMinimapWidth] = useState<number>(minimapStartingWidth);
   const [logoHeight, setLogoHeight] = useState<number>(logoStartingHeight);
   const [barplotHeights, setBarplotHeights] = useState(
     barplots.reduce((acc, bp)=>{
@@ -384,45 +365,10 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   });
 
   //
-  //MINIMAP Resizing
-  //
-  const minimapBarResized = useCallback((newBarClientX: number)=>{
-    if(minimapSizing.type==="fixed-width" || !currentGridDimensions) return; //shouldn't happen
-
-    const newProposedWidth = (
-      currentGridDimensions.getLiveRight() -  //minimap is on the right side of the viewport
-      newBarClientX -                //on the right side of the screen so remove
-      (resizeBarSizePx/2) -          //center of resize element
-      gapBetweenColumnsAndRowsPx -   //size between 
-      gapViewportRightPx             //gap between edge of browser and entire grid
-    );
-
-    setMinimapWidth(
-      newProposedWidth > minimapSizing.maxWidth
-        ? minimapSizing.maxWidth
-        : newProposedWidth < minimapSizing.minWidth
-          ? minimapSizing.minWidth
-          : newProposedWidth
-    );
-  }, [
-    currentGridDimensions,
-    minimapSizing,
-    resizeBarSizePx,
-    gapBetweenColumnsAndRowsPx,
-    gapViewportRightPx
-  ]);
-  const minimapResizer = useResizeGrid({
-    resizeSeparatorGridAreaNames: ["minimap-resizer"],
-    keys: ["minimap-resizer"],
-    resizeDirection: "horizontal",
-    draggerMoved: minimapBarResized
-  });
-
-  //
   //get the grid template areas string
   //
   const gridTemplateAreas = useMemo(()=>{
-    const accountForMetadataAndMinimap = (
+    const accountForMetadata = (
       metadataColArea: string, contentColArea: string, resizeableHeight?: boolean
     ) => {
       const metadataText = !showMetadata
@@ -431,24 +377,18 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
           ? `${metadataColArea} metadata-resizer`
           : metadataColArea;
 
-      const minimapText = !showMinimap
-        ? ""
-        : minimapSizing.type==="adjustable-width"
-          ? "minimap-resizer minimap"
-          : "minimap";
-
-      return (`"${metadataText} ${contentColArea} ${minimapText}"`) + 
+      return (`"${metadataText} ${contentColArea}"`) + 
         (!resizeableHeight 
           ? "" 
           : `\n"${metadataText.replaceAll(
                   metadataColArea, 
                   metadataColArea+"-resizer"
-            )} ${contentColArea}-resizer ${minimapText}"`);
+            )} ${contentColArea}-resizer"`);
     };
 
     return [
       ...barplots.map((bp) => {
-        return accountForMetadataAndMinimap(
+        return accountForMetadata(
           `barplot-${bp.contentKey}-metadata`, 
           `barplot-${bp.contentKey}`, 
           barplotSizing.type==="adjustable-height"
@@ -457,7 +397,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
 
       ...!showLogoPlot 
         ? [] 
-        : [accountForMetadataAndMinimap(
+        : [accountForMetadata(
             "logo-metadata", 
             "logo", 
             logoSizing.type==="adjustable-height"
@@ -465,25 +405,23 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
 
       ...!showConsensus 
         ? []
-        : [accountForMetadataAndMinimap("consensus-metadata", "consensus")],
+        : [accountForMetadata("consensus-metadata", "consensus")],
 
       ...!showQuery 
         ? []
-        : [accountForMetadataAndMinimap("query-metadata", "query")],
+        : [accountForMetadata("query-metadata", "query")],
 
       ...!showPositionalAxis 
         ? []
-        : [accountForMetadataAndMinimap("position-axis-metadata", "position-axis")],
+        : [accountForMetadata("position-axis-metadata", "position-axis")],
       
-      accountForMetadataAndMinimap("ids-and-annotations", "main-viewport"),
+      accountForMetadata("ids-and-annotations", "main-viewport"),
     ].join("\n");
   }, [
     logoSizing.type,
     barplotSizing.type,
     metadataSizing.type,
-    minimapSizing.type,
     showMetadata, 
-    showMinimap,
     barplots,
     showConsensus,
     showLogoPlot,
@@ -498,22 +436,13 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
         ? `${metadataWidth}px ${resizeBarSizePx}px`
         : `${metadataWidth}px`; //fixed
 
-    const minimapText = !showMinimap
-      ? ""
-      : minimapSizing.type==="adjustable-width"
-        ? `${resizeBarSizePx}px ${minimapWidth}px`
-        : `${minimapWidth}px`; //fixed
-
-    return `${metadataText} auto ${minimapText}`;
+    return `${metadataText} auto`;
 
   }, [
     resizeBarSizePx,
     metadataSizing.type,
-    minimapSizing.type,
     showMetadata, 
-    showMinimap,
-    metadataWidth,
-    minimapWidth
+    metadataWidth
   ]);
 
   //
@@ -522,7 +451,6 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   return (
     <>
       { !showMetadata ? undefined : metadataResizer.draggerFullScreenElement }
-      { !showMinimap ? undefined : minimapResizer.draggerFullScreenElement}
       { !showLogoPlot ? undefined : logoResizer.draggerFullScreenElement }
       { barplotResizers.draggerFullScreenElement }
 
@@ -554,7 +482,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
 
           { 
             //
-            //primary area w/o minimap 
+            //primary area
             //
           }
 
@@ -636,25 +564,6 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
               contentGridArea: "main-viewport",
               metadataClassname: "content"
             })
-          }
-
-          {
-            // minimap 
-            <div 
-              className="minimap-content" 
-              style={{
-                gridArea: "minimap", 
-                display: !showMinimap ? "none" : undefined
-              }}>
-              {minimapPlot}
-            </div>
-          }
-
-          {
-            //minimap resizing
-            !showMinimap || minimapSizing.type !== "adjustable-width"
-              ? undefined
-              : minimapResizer.resizeSeparators["minimap-resizer"]
           }
 
           {

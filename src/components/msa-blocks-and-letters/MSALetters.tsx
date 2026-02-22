@@ -5,8 +5,6 @@ import React, { useMemo } from "react";
 import {
   AminoAcidAlignmentTypeInstance,
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance,
   PositionsToStyleInstance,
   ResidueColoringInstance,
 } from "../../common/MolecularStyles";
@@ -28,9 +26,8 @@ export function MSALetters(props: {
   consensusSequence: string;
   querySequence: string;
 
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
   residueColoring: ResidueColoringInstance;
 
@@ -49,7 +46,6 @@ export function MSALetters(props: {
 
     alignmentType,
     aaColorScheme,
-    ntColorScheme,
     positionsToStyle,
     residueColoring,
 
@@ -82,7 +78,6 @@ export function MSALetters(props: {
       positionsToStyle: positionsToStyle,
       residueColoring: residueColoring,
       aaColorScheme: aaColorScheme,
-      ntColorScheme: ntColorScheme,
     });
 
     const toReturn = {} as {
@@ -102,6 +97,7 @@ export function MSALetters(props: {
         posIdx++
       ){
         const letter = seq[posIdx];
+        if(!msaColors[posIdx]) continue;
         const letterColorAtPos = msaColors[posIdx][letter];
         if(!toReturn[letterColorAtPos.letterColor.hexString]){
           toReturn[letterColorAtPos.letterColor.hexString] = {};
@@ -118,7 +114,6 @@ export function MSALetters(props: {
     slicedSequences, //changes too frequently. what is that about?
     alignmentType,
     aaColorScheme, 
-    ntColorScheme, 
     positionsToStyle,
     residueColoring,
     consensusSequence, 

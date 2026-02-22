@@ -28,9 +28,6 @@ export interface ColorSchemeInstance extends IPropObjectInstanceInList {
     [residueCode: string]: string;
   };
 }
-export interface NucleotideColorSchemeInstance extends ColorSchemeInstance {
-  forAlignmentType: "nucleotide";
-}
 export interface AminoacidColorSchemeInstance extends ColorSchemeInstance {
   forAlignmentType: "aminoacid";
 }
@@ -48,10 +45,6 @@ export interface AminoAcidAlignmentTypeInstance extends IPropObjectInstanceInLis
   key: "aminoacid-alignment";
   className: string;
 }
-export interface NucleotideAlignmentTypeInstance extends IPropObjectInstanceInList {
-  key: "nucleotide-alignment";
-  className: string;
-}
 
 /**
  * Read in class names and colors for amino acid or nucleotide
@@ -60,9 +53,7 @@ export interface NucleotideAlignmentTypeInstance extends IPropObjectInstanceInLi
  * @param {("aa" | "nt")} moleculeType
  * @returns
  */
-function assembleColorSchemes<
-  T extends AminoacidColorSchemeInstance | NucleotideColorSchemeInstance
->(moleculeType: "aa" | "nt") {
+function assembleColorSchemes(moleculeType: "aa") {
 
   const propList = Object.keys(styles).reduce((acc, styleName) => {
     if (styleName.indexOf(moleculeType + "StyClass_") !== -1) {
@@ -99,7 +90,7 @@ function assembleColorSchemes<
         key: colorSchemeName,
         description: description,
         commonName: colorSchemeName,
-        forAlignmentType: moleculeType === "aa" ? "aminoacid" : "nucleotide",
+        forAlignmentType: "aminoacid",
         className: styles[styleName],
         backgroundAlpha: parseFloat(
           styles[moleculeType + "StyBackgroundAlpha_" + colorSchemeName]
@@ -123,22 +114,18 @@ function assembleColorSchemes<
     return acc;
   }, {} as {
     [colorSchemeName: string]: AminoacidColorSchemeInstance
-  } | {
-    [colorSchemeName: string]: NucleotideColorSchemeInstance
   });
   
   return {
     ...propList,
-    ...IListOfPropObjects<T>(Object.values(propList))
+    ...IListOfPropObjects<AminoacidColorSchemeInstance>(Object.values(propList))
   }
 }
 
-export const AminoAcidColorSchemes = assembleColorSchemes<AminoacidColorSchemeInstance>("aa");
-export const NucleotideColorSchemes = assembleColorSchemes<NucleotideColorSchemeInstance>("nt");
+export const AminoAcidColorSchemes = assembleColorSchemes("aa");
 
 /**
- * Top level alignment type descriptions. There are two supported
- * alignment types: AMINOACID and NUCLEOTIDE.
+ * Top level alignment type descriptions. Only amino acid alignment is supported.
  *
  * @export
  * @class AlignmentTypes
@@ -149,18 +136,11 @@ export const AlignmentTypes = (() => {
       key: "aminoacid-alignment",
       description: "Amino Acid Sequences",
       className: styles.aaAlignTypeClass,
-      //allColorSchemes: ALL_AMINOACID_COLORSCHEMES
     } satisfies AminoAcidAlignmentTypeInstance,
-    NUCLEOTIDE: {
-      key: "nucleotide-alignment",
-      description: "Nucleotide Sequences",
-      className: styles.ntAlignTypeClass,
-      //allColorSchemes: ALL_NUCLEOTIDE_COLORSCHEMES
-    } satisfies NucleotideAlignmentTypeInstance
   }
   return {
     ...propList,
-    ...IListOfPropObjects<NucleotideAlignmentTypeInstance | AminoAcidAlignmentTypeInstance>(Object.values(propList))
+    ...IListOfPropObjects<AminoAcidAlignmentTypeInstance>(Object.values(propList))
   };
 })();
 
@@ -260,9 +240,7 @@ export abstract class AlignmentStyle {
   abstract selectedColorScheme: AminoacidColorSchemeInstance;
 
   static fromAlignmentType(alignmentType: typeof AlignmentTypes.AMINOACID) {
-    if (alignmentType === AlignmentTypes.AMINOACID)
-      return new AminoAcidAlignmentStyle();
-    return new NucleotideAlignmentStyle();
+    return new AminoAcidAlignmentStyle();
   }
 }*/
 
@@ -280,21 +258,7 @@ export class AminoAcidAlignmentStyle implements AlignmentStyle {
   ) {}
 } */
 
-/**
- * Object to describe an nucleotide alignment style
- *
- * @export
- * @class NucleotideAlignmentStyle
- * @implements {AlignmentStyle}
- 
-export class NucleotideAlignmentStyle implements AlignmentStyle {
-  readonly allColorSchemes = ALL_NUCLEOTIDE_COLORSCHEMES;
-  readonly alignmentType = AlignmentTypes.NUCLEOTIDE;
 
-  constructor(
-    public selectedColorScheme: NucleotideColorSchemeInstance = ALL_NUCLEOTIDE_COLORSCHEMES[0],
-  ) {}
-}*/
 
 /**
  * Export globals

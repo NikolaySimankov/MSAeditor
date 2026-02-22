@@ -4,13 +4,9 @@
 import "./SequenceSearch.scss";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { 
-  AlignmentTypes,
   AminoAcidAlignmentTypeInstance,
   AminoAcidColorSchemes,
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance, 
-  NucleotideColorSchemes, 
   PositionsToStyle, 
   PositionsToStyleInstance, 
   ResidueColoringInstance
@@ -42,9 +38,8 @@ export function SequenceSearch(props: {
   sortedSequences: string[];
   sortedSequenceAnnotations: TAnnotations[];
 
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
   residueColoring: ResidueColoringInstance;
 }) {
@@ -57,14 +52,12 @@ export function SequenceSearch(props: {
 
     alignmentType,
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
 
     positionsToStyle,
     residueColoring
   } = props;
 
-  const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-    ? aaColorScheme : ntColorScheme;
+  const colorScheme = aaColorScheme;
 
   const MIN_SEARCH_STRING_SIZE = 3;
 
@@ -331,7 +324,6 @@ export function SequenceSearch(props: {
                   canvasGenerators={getCachedCanvasGenerators("search")}
                   alignmentType={alignmentType}
                   aaColorScheme={aaColorScheme}
-                  ntColorScheme={ntColorScheme}
                   positionsToStyle={
                     positionStyling === "as-primary-viewport"
                       ? positionsToStyle
@@ -347,7 +339,6 @@ export function SequenceSearch(props: {
                   showQuery={true}
                   showConsensus={true}
                   showAnnotations={true}
-                  showMinimap={true}
                   metadataSizing={metadataSizingCache}/>
               }
             </div>

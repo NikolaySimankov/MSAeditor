@@ -2,15 +2,11 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import {
   AminoacidColorSchemeInstance,
-  NucleotideColorSchemeInstance,
-  ResidueColoring,
   PositionsToStyleInstance,
   ResidueColoringInstance,
+  ResidueColoring,
   AminoAcidAlignmentTypeInstance,
-  NucleotideAlignmentTypeInstance,
   AminoAcidColorSchemes,
-  NucleotideColorSchemes,
-  AlignmentTypes,
 } from "../../common/MolecularStyles";
 import { Alignment } from "../../common/Alignment";
 import { ICanvasAlignmentTiledProps } from "../../webworkers/MSAGenerationWorker";
@@ -40,9 +36,8 @@ export interface MSABlocksProps {
   sortByKey: string;
 
   //visualization options
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
   highlightPositionalMatches?: ISearchMatchDetails;
   residueColoring: ResidueColoringInstance;
@@ -74,7 +69,6 @@ export const MSABlocks = (props: MSABlocksProps) => {
     positionsToStyle,
     highlightPositionalMatches,
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
     residueColoring,
 
     width,
@@ -116,9 +110,7 @@ export const MSABlocks = (props: MSABlocksProps) => {
       alignmentType.key,
       positionsToStyle.key,
       residueColoringToDraw.key,
-      alignmentType === AlignmentTypes.AMINOACID 
-        ? aaColorScheme.commonName 
-        : ntColorScheme.commonName,
+      aaColorScheme.commonName,
       sortByKey,
       
       !highlightPositionalMatches?.searchString
@@ -143,7 +135,6 @@ export const MSABlocks = (props: MSABlocksProps) => {
     sortByKey,
     sequences,
     aaColorScheme.commonName,
-    ntColorScheme.commonName
   ]);
 
   //
@@ -204,7 +195,6 @@ export const MSABlocks = (props: MSABlocksProps) => {
       positionsToStyle: positionsToStyle,
       residueColoring: residueColoringToDraw,
       aaColorScheme: aaColorScheme,
-      ntColorScheme: ntColorScheme
     });
     return toreturn;
   }, [
@@ -212,7 +202,6 @@ export const MSABlocks = (props: MSABlocksProps) => {
     alignmentType,
     consensusSequence,
     aaColorScheme,
-    ntColorScheme,
     positionsToStyle,
     querySequence,
     residueColoringToDraw,

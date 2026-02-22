@@ -7,7 +7,6 @@ import {
   LogoType,
 } from "./SequenceLogoHook";
 
-import { MiniMap } from "./minimap/MiniMapHook";
 import { Alignment } from "../common/Alignment";
 import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
 import { SequenceSorter, SequenceSorterInstance } from "../common/AlignmentSorter";
@@ -17,9 +16,6 @@ import {
   AminoAcidAlignmentTypeInstance,
   AminoAcidColorSchemes,
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance,
-  NucleotideColorSchemes,
   PositionsToStyle,
   PositionsToStyleInstance,
   ResidueColoring,
@@ -58,8 +54,9 @@ import { AlignmentSpreadsheet, IAlignmentSpreadsheetProps } from "./alignment-me
 //
 export type IAlignmentViewerProps = {
   alignment: Alignment;
-  alignmentType?: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType?: AminoAcidAlignmentTypeInstance;
   highlightPositionalMatches?: ISearchMatchDetails;
+  highlightColumnRange?: { startCol: number; endCol: number };
   triggerShowSearch?: React.MutableRefObject<(() => void) | undefined>;
   mainViewportVisibleChanged?: (props: {
     seqIdxStart: number,
@@ -90,12 +87,10 @@ const defaultProps = {
   zoomLevel: 13 as number,
   sortBy: SequenceSorter.INPUT as SequenceSorterInstance,
   aaColorScheme: AminoAcidColorSchemes.list[0] as AminoacidColorSchemeInstance,
-  ntColorScheme: NucleotideColorSchemes.list[0] as NucleotideColorSchemeInstance,
 
   showAnnotations: true as boolean,
   showConsensus: true as boolean,
   showLogo: true as boolean,
-  showMinimap: false as boolean,
   showQuery: true as boolean,
   showRuler: true as boolean,
 
@@ -103,13 +98,6 @@ const defaultProps = {
     type: "adjustable-width",
     startingWidth: 150,
     minWidth: 50,
-    maxWidth: 600
-  } as IAdjustableWidth | IFixedWidth,
-
-  minimapSizing: {
-    type: "adjustable-width",
-    startingWidth: 100,
-    minWidth: 75,
     maxWidth: 600
   } as IAdjustableWidth | IFixedWidth,
 
@@ -163,10 +151,10 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   const {
     canvasGenerators,
     highlightPositionalMatches,
+    highlightColumnRange,
 
     alignment,
     aaColorScheme,
-    ntColorScheme,
     barplots,
     logoOptions,
 
@@ -176,7 +164,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
 
     mainViewportVisibleChanged,
     metadataSizing,
-    minimapSizing,
     logoSizing,
     barplotSizing,
     positionsToStyle,
@@ -184,7 +171,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     showAnnotations,
     showConsensus,
     showLogo,
-    showMinimap,
     showQuery,
     showRuler,
     zoomLevel,
@@ -197,21 +183,15 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     alignmentType = alignment.getPredictedType()
   } = props;
 
-  //error check color scheme and sort are congruant with passed alignment type
+  //error check sort is valid for the alignment type
   //if not, reset.
   let {sortBy} = {
     ...defaultProps,
     ...props
   }
-  if(
-    (alignmentType === AlignmentTypes.AMINOACID && 
-     !SequenceSorter.ALL_AMINO_ACID_SORTERS.includes(sortBy)) ||
-    (alignmentType === AlignmentTypes.NUCLEOTIDE &&
-     !SequenceSorter.ALL_NUCLEOTIDE_SORTERS.includes(sortBy))
-  ){
+  if(!SequenceSorter.list.includes(sortBy)){
     console.error(
-      `Misconfiguration - invalid sortBy (${sortBy.description}) passed to AlignmentViewer for
-       alignmentType "${alignmentType.description}". Setting to input sort order.`
+      `Misconfiguration - invalid sortBy (${sortBy.description}) passed to AlignmentViewer. Setting to input sort order.`
     );
     sortBy = SequenceSorter.INPUT;
   }
@@ -375,7 +355,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
           alignment={alignment}
           alignmentType={alignmentType}
           aaColorScheme={aaColorScheme}
-          ntColorScheme={ntColorScheme}
           positionsToStyle={positionsToStyle}
           glyphWidth={residueWidth}
           logoType={logoOptions.logoType}
@@ -392,7 +371,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     xViewportResponderVirtualization,
     alignmentType,
     aaColorScheme,
-    ntColorScheme,
     attachEventHorizListeners
   ]);
 
@@ -465,9 +443,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
           horizVirtualization={xViewportResponderVirtualization}
           vertVirtualization={"None"}
           highlightPositionalMatches={highlightPositionalMatches}
+          highlightColumnRange={highlightColumnRange}
           alignmentType={alignmentType}
           aaColorScheme={aaColorScheme}
-          ntColorScheme={ntColorScheme}
           positionsToStyle={positionsToStyle}
           residueColoring={residueColoring}
           fontSize={fontSize}
@@ -485,13 +463,13 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     sortBy,
     fontSize, 
     highlightPositionalMatches,
+    highlightColumnRange,
     positionsToStyle,
     residueColoring,
     residueHeight,
     residueWidth,
     alignmentType,
     aaColorScheme,
-    ntColorScheme,
     xViewportResponderVirtualization
   ]);
 
@@ -519,36 +497,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     renderSingleSequence,
     showQuery,
     singleLineHeight
-  ]);
-
-  //minimap
-  const renderedMinimap = useMemo(()=>{
-    return ( !showMinimap ? undefined :
-      <MiniMap
-        canvasGenerator={canvasGenerators.minimapApp}
-        alignment={alignment}
-        alignmentType={alignmentType}
-        aaColorScheme={aaColorScheme}
-        ntColorScheme={ntColorScheme}
-        positionsToStyle={positionsToStyle}
-        highlightPositionalMatches={highlightPositionalMatches}
-        sortBy={sortBy}
-        syncWithVerticalVirtualization={
-          yViewportResponderVirtualization
-        }
-      />
-    );
-  }, [
-    alignment, 
-    canvasGenerators.minimapApp,
-    highlightPositionalMatches,
-    alignmentType,
-    aaColorScheme,
-    ntColorScheme,
-    positionsToStyle,
-    showMinimap,
-    sortBy,
-    yViewportResponderVirtualization
   ]);
 
   const closeSearch = useCallback(()=>{
@@ -600,7 +548,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
             sortedSequenceAnnotations={sequenceAnnotations}
             alignmentType={alignmentType}
             aaColorScheme={aaColorScheme}
-            ntColorScheme={ntColorScheme}
             residueColoring={residueColoring}
             positionsToStyle={positionsToStyle}
           />
@@ -612,10 +559,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
         showLogoPlot={showLogo}
         showQuery={showQuery}
         showConsensus={showConsensus}
-        showMinimap={showMinimap}
-
         metadataSizing={metadataSizing}
-        minimapSizing={minimapSizing}
         logoSizing={logoSizing}
         barplotSizing={barplotSizing}
         titleFontSize={annotationFontSize}
@@ -650,9 +594,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                 vertVirtualization={yViewportControllerVirtualization}
                 horizVirtualization={xViewportControllerVirtualization}
                 highlightPositionalMatches={highlightPositionalMatches}
+                highlightColumnRange={highlightColumnRange}
                 alignmentType={alignmentType}
                 aaColorScheme={aaColorScheme}
-                ntColorScheme={ntColorScheme}
                 positionsToStyle={positionsToStyle}
                 residueColoring={residueColoring}
                 fontSize={fontSize}
@@ -706,7 +650,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
           content: renderedSequenceLogo
         }}
 
-        minimapPlot={renderedMinimap}
       /> 
     </Provider>
   );

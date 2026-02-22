@@ -2,8 +2,6 @@ import { stringToColor } from "./Utils";
 import {
   AminoAcidColorSchemes,
   AminoacidColorSchemeInstance,
-  NucleotideColorSchemeInstance,
-  NucleotideColorSchemes,
   ResidueColoring,
   ResidueColoringInstance,
 } from "./MolecularStyles";
@@ -23,19 +21,13 @@ type IColoringToLetterAndBackgroundColor = Map<ResidueColoringInstance, {
   backgroundColor: ICombinedColor;
 }>;
 type ISingleResidueColor = Map<
-  AminoacidColorSchemeInstance | NucleotideColorSchemeInstance, 
+  AminoacidColorSchemeInstance, 
   IColoringToLetterAndBackgroundColor
 >;
 
 interface IAminoAcid {
   singleLetterCode: string;
   threeLetterCode: string;
-  fullName: string;
-  colors: ISingleResidueColor;
-}
-
-interface INucleotide {
-  singleLetterCode: string;
   fullName: string;
   colors: ISingleResidueColor;
 }
@@ -157,88 +149,4 @@ export class AminoAcid implements IAminoAcid {
       return acc;
     }, new Map() as ISingleResidueColor);
   }
-}
-
-export class Nucleotide implements INucleotide {
-  colors: ISingleResidueColor;
-
-  static allNucleotides: Nucleotide[] = [
-    new Nucleotide("A", "Adenine"),
-    new Nucleotide("C", "Cytosine"),
-    new Nucleotide("G", "Guanine"),
-    new Nucleotide("T", "Thymidine"),
-    new Nucleotide("U", "Uracil"),
-
-    new Nucleotide("R", "Purine"),
-    new Nucleotide("Y", "Pyrimidine"),
-
-    new Nucleotide("X", "Unknown"),
-  ];
-
-  private static bySingleLetterCode = Nucleotide.allNucleotides.reduce(
-    (acc, aa) => {
-      acc[aa.singleLetterCode] = aa;
-      return acc;
-    },
-    {} as { [key: string]: Nucleotide }
-  );
-
-  public static UNKNOWN = Nucleotide.bySingleLetterCode["X"];
-
-  static list(): INucleotide[] {
-    return Nucleotide.allNucleotides;
-  }
-
-  static fromSingleLetterCode(singleLetterCode: string): Nucleotide {
-    if (singleLetterCode in this.bySingleLetterCode) {
-      return this.bySingleLetterCode[singleLetterCode];
-    }
-    return Nucleotide.UNKNOWN;
-  }
-  
-  constructor(
-    public singleLetterCode: string, public fullName: string
-  ) {
-    this.singleLetterCode = singleLetterCode;
-    this.fullName = fullName;
-    this.colors = NucleotideColorSchemes.list.reduce((acc, cs) => {
-      const themesMap = new Map() as IColoringToLetterAndBackgroundColor;
-      themesMap.set(ResidueColoring.LIGHT, {
-        letterColor: stringToColor(
-          cs.colors[singleLetterCode]
-            ? cs.colors[singleLetterCode]
-            : cs.defaultLetterColor
-        ),
-        backgroundColor: stringToColor(
-          cs.backgroundColorsLightTheme[singleLetterCode]
-            ? cs.backgroundColorsLightTheme[singleLetterCode]
-            : "#ffffff"
-        ),
-      });
-
-      themesMap.set(ResidueColoring.DARK, {
-        letterColor: stringToColor(
-          cs.letterColorsDarkTheme[singleLetterCode]
-            ? cs.letterColorsDarkTheme[singleLetterCode]
-            : cs.defaultLetterColor
-        ),
-        backgroundColor: stringToColor(
-          cs.colors[singleLetterCode]
-            ? cs.colors[singleLetterCode]
-            : "#ffffff"
-        ),
-      });
-
-      themesMap.set(ResidueColoring.NO_BACKGROUND, {
-        letterColor: stringToColor(
-          cs.colors[singleLetterCode]
-            ? cs.colors[singleLetterCode]
-            : cs.defaultLetterColor
-        ),
-        backgroundColor: stringToColor("#ffffff"),
-      });
-      acc.set(cs, themesMap);
-      return acc;
-    }, new Map() as ISingleResidueColor);
-  };
 }

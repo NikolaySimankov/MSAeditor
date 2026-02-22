@@ -26,8 +26,6 @@ export * from "./components/alignment-metadata/AlignmentSpreadsheetTableHook.js"
 export * from "./components/layout/AlignmentViewerLayoutHook.js";
 export * from "./components/layout/ResizeGridHook.js";
 
-export * from "./components/minimap/MiniMapHook.js";
-
 export * from "./components/msa-blocks-and-letters/MSABlockGenerator.js";
 export * from "./components/msa-blocks-and-letters/MSABlocks.js";
 export * from "./components/msa-blocks-and-letters/MSABlocksAndLetters.js";

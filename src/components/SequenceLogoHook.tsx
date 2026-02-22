@@ -11,17 +11,13 @@ import { Alignment } from "../common/Alignment";
 import { GlyphFactory, LogoFonts } from "../common/SequenceLogoGlyphs";
 import {
   getLetterClassNames,
-  AlignmentTypes,
   ResidueColoring,
   PositionsToStyleInstance,
   AminoacidColorSchemeInstance,
-  NucleotideColorSchemeInstance,
   AminoAcidColorSchemes,
-  NucleotideColorSchemes,
   AminoAcidAlignmentTypeInstance,
-  NucleotideAlignmentTypeInstance,
 } from "../common/MolecularStyles";
-import { AminoAcid, Nucleotide } from "../common/Residues";
+import { AminoAcid } from "../common/Residues";
 import {
   VirtualizedHorizontalViewer 
 } from "./virtualization/VirtualizedMatrixViewerHook";
@@ -45,7 +41,7 @@ interface IGlyphFrequency {
   count: number;
   frequency: number;
   letter: ILetterWithClasses;
-  residue: AminoAcid | Nucleotide;
+  residue: AminoAcid;
 }
 interface IGlyphStackData extends Array<IGlyphFrequency> {}
 
@@ -54,9 +50,8 @@ export interface ISequenceLogoProps {
   svgId: string;
   alignment: Alignment;
   glyphWidth: number;
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
 
   //props that should be exposed in AlignmentViewer:
@@ -99,7 +94,6 @@ export function SequenceLogo(props: ISequenceLogoProps) {
     glyphWidth,
     alignmentType,
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
     positionsToStyle,
     tooltipPlacement = "left-start",
     tooltipOffset = 8, //distance that the arrow will be from the hoverd letter stack
@@ -108,8 +102,7 @@ export function SequenceLogo(props: ISequenceLogoProps) {
     horizontalVirtualization,
     hoverTracker = "end"
   } = props;
-  const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-    ? aaColorScheme : ntColorScheme;
+  const colorScheme = aaColorScheme;
 
   const tooltipRef = useRef<TooltipRefProps>(null);
   const tooltipClosingTimeoutRef = useRef<NodeJS.Timeout>();
@@ -123,13 +116,9 @@ export function SequenceLogo(props: ISequenceLogoProps) {
    * into a form appropriate for the glyph generation
    */
   const logoData = useMemo((): IGlyphStackData[] => {
-    const numberSequences = alignment.getSequenceCount();
     const lettersSorted = alignment.getAllUpperAlphaLettersInAlignmentSorted();
 
-    const moleculeClass =
-      alignmentType === AlignmentTypes.AMINOACID ? AminoAcid : Nucleotide;
-
-    //note: removes invalid letters, but letterCount (value) isn't sorted
+    const moleculeClass = AminoAcid;
     const plc = alignment.getPositionalLetterCounts(false, lettersSorted);
     return Array.from(plc).map(
       ([pos, letterCounts]): IGlyphStackData => {
@@ -164,7 +153,7 @@ export function SequenceLogo(props: ISequenceLogoProps) {
           .sort((a, b) => (a.frequency > b.frequency ? 1 : -1));
       }
     );
-  }, [alignment, alignmentType]);
+  }, [alignment]);
 
   /**
    * Generate the svg elements for a single position, i.e., column
@@ -390,8 +379,7 @@ export function SequenceLogo(props: ISequenceLogoProps) {
     const sequenceLength = alignment.getSequenceLength();
     const totalWidth = sequenceLength * glyphWidth;
 
-    const moleculeClass =
-      alignmentType === AlignmentTypes.AMINOACID ? AminoAcid : Nucleotide;
+    const moleculeClass = AminoAcid;
 
     const defaultColor = moleculeClass.UNKNOWN.colors.get(
         colorScheme
@@ -433,7 +421,6 @@ export function SequenceLogo(props: ISequenceLogoProps) {
     glyphWidth,
     height,
     positionsCache,
-    alignmentType,
     colorScheme,
     svgId
   ]);

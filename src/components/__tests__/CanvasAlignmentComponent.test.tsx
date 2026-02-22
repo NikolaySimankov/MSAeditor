@@ -9,7 +9,6 @@ import {
   AlignmentTypes,
   PositionsToStyle,
   ALL_AMINOACID_COLORSCHEMES,
-  ALL_NUCLEOTIDE_COLORSCHEMES,
 } from "../../common/MolecularStyles";
 import { SequenceSorter } from "../../common/AlignmentSorter";
 
@@ -25,14 +24,6 @@ jest.mock("../MolecularStyles.module.scss", () => {
     aaStyBackgroundColorsLightTheme_Default: "",
     aaStyLetterColorsDarkTheme_Default: "",
     aaStyDesc_Default: "mock-aa-style-desc",
-    ntStyBackgroundAlpha_Default: 0.25,
-    ntStyDefaultLetterColor_Default: "#ffffff",
-    ntStyClass_Default: "mock-nt-class",
-    ntStyColorOrder_Default: "",
-    ntStyColors_Default: "",
-    ntStyBackgroundColorsLightTheme_Default: "",
-    ntStyLetterColorsDarkTheme_Default: "",
-    ntStyDesc_Default: "mock-nt-style-desc",
   };
 });
 
@@ -127,40 +118,8 @@ describe("CanvasAlignmentComponent", () => {
           stageHeight={1}
         />
       );
-      const nucleotideWrapper = mount(
-        <CanvasAlignmentComponent
-          alignment={
-            new Alignment("My-Alignment", [{ id: "id", sequence: "atgc" }])
-          }
-          alignmentType={AlignmentTypes.NUCLEOTIDE}
-          positionsToStyle={positionsToStyle}
-          colorScheme={ALL_NUCLEOTIDE_COLORSCHEMES[0]}
-          sortBy={SequenceSorter.INPUT}
-          stageWidth={1}
-          stageHeight={1}
-        />
-      );
       expect(aminoWrapper).toMatchSnapshot();
-      expect(nucleotideWrapper).toMatchSnapshot();
     }
   );
 
-  it("Should match the mounted snapshot when doing a nucleotide alignment.", () => {
-    const sequences = new Array();
-    for (let i = 0; i < 10; ++i) {
-      sequences.push(generateSequence(`nt-sequence-${i}`, 26));
-    }
-    const wrapper = mount(
-      <CanvasAlignmentComponent
-        alignment={new Alignment("My-Alignment", sequences)}
-        alignmentType={AlignmentTypes.NUCLEOTIDE}
-        positionsToStyle={PositionsToStyle.ALL}
-        colorScheme={ALL_NUCLEOTIDE_COLORSCHEMES[0]}
-        sortBy={SequenceSorter.INPUT}
-        stageWidth={1}
-        stageHeight={1}
-      />
-    );
-    expect(wrapper).toMatchSnapshot();
-  });
 });

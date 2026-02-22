@@ -21,14 +21,6 @@ jest.mock("../MolecularStyles.module.scss", () => {
     aaStyBackgroundColorsLightTheme_Default: "",
     aaStyLetterColorsDarkTheme_Default: "",
     aaStyDesc_Default: "mock-aa-style-desc",
-    ntStyBackgroundAlpha_Default: 0.25,
-    ntStyDefaultLetterColor_Default: "#ffffff",
-    ntStyClass_Default: "mock-nt-class",
-    ntStyColorOrder_Default: "",
-    ntStyColors_Default: "",
-    ntStyBackgroundColorsLightTheme_Default: "",
-    ntStyLetterColorsDarkTheme_Default: "",
-    ntStyDesc_Default: "mock-nt-style-desc",
   };
 });
 
@@ -37,7 +29,7 @@ describe("AlignmentViewer", () => {
     const wrapper = shallow(
       <AlignmentViewer
         alignment={new Alignment("", [], true)}
-        style={AlignmentStyle.fromAlignmentType(AlignmentTypes.NUCLEOTIDE)}
+        style={AlignmentStyle.fromAlignmentType(AlignmentTypes.AMINOACID)}
         zoomLevel={0}
         sortBy={SequenceSorter.INPUT}
         showLogo={true}

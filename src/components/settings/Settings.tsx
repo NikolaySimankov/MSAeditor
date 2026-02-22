@@ -3,16 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { SequenceSorter, SequenceSorterInstance } from "../../common/AlignmentSorter";
 import {
   AminoAcidColorSchemes,
-  NucleotideColorSchemes,
   AlignmentTypes,
   PositionsToStyle,
   AminoacidColorSchemeInstance,
-  NucleotideColorSchemeInstance,
   ResidueColoring,
   PositionsToStyleInstance,
   ResidueColoringInstance,
   AminoAcidAlignmentTypeInstance,
-  NucleotideAlignmentTypeInstance,
 } from "../../common/MolecularStyles";
 import { LogoType, LogoTypeInstance } from "../../components/SequenceLogoHook";
 import { AlignmentLoadError, AlignmentLoader } from "../../common/AlignmentLoader";
@@ -28,8 +25,7 @@ import { AlignmentExampleFile, AlignmentFileDrop, AlignmentFileLoader } from "..
 import { Alignment } from "../../common/Alignment";
 
 interface ISettingsState {
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
-  ntColorScheme: NucleotideColorSchemeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme: AminoacidColorSchemeInstance;
   positionsToStyle: PositionsToStyleInstance;
   residueColoring: ResidueColoringInstance;
@@ -40,7 +36,6 @@ interface ISettingsState {
 
   //booleans
   showLogo: boolean;
-  showMinimap: boolean;
   showAnnotations: boolean;
   removeDuplicateSequences: boolean;
 
@@ -74,7 +69,6 @@ export default function useAV2Settings(props:{
   const defaultGlobalSettings = useMemo(()=>{
     return {
       alignmentType: AlignmentTypes.AMINOACID,
-      ntColorScheme: NucleotideColorSchemes.list[0],
       aaColorScheme: AminoAcidColorSchemes.list[0],
       sortBy: SequenceSorter.INPUT,
       positionsToStyle: PositionsToStyle.ALL,
@@ -87,7 +81,6 @@ export default function useAV2Settings(props:{
         PreconfiguredPositionalBarplots.Gaps
       ] as IPositionalBarplotDataSeries[],
     
-      showMinimap: true,
       showAnnotations: true,
       showLogo: true,
       removeDuplicateSequences: true,
@@ -155,13 +148,7 @@ export default function useAV2Settings(props:{
         serialize: AlignmentTypes.serialize, 
         deserialize: AlignmentTypes.deserialize
       }),
-      ntColorScheme: populateObj({
-        propKey: "nt-color-scheme", stateKey: "ntColorScheme",
-        defaultVal: defaultGlobalSettings.ntColorScheme, 
-        all: NucleotideColorSchemes.list,
-        serialize: NucleotideColorSchemes.serialize, 
-        deserialize: NucleotideColorSchemes.deserialize
-      }),
+
       aaColorScheme: populateObj({
         propKey:  "aa-color-scheme", stateKey: "aaColorScheme",
         defaultVal: defaultGlobalSettings.aaColorScheme, 
@@ -189,11 +176,6 @@ export default function useAV2Settings(props:{
         all: ResidueColoring.list,
         serialize: ResidueColoring.serialize, 
         deserialize: ResidueColoring.deserialize
-      }),
-      showMinimap: populateObj({
-        propKey: "show-minimap", stateKey: "showMinimap",
-        defaultVal: defaultGlobalSettings.showMinimap,
-        ...booleanHelper
       }),
       showAnnotations: populateObj({
         propKey: "show-annotations", stateKey: "showAnnotations",
@@ -306,12 +288,10 @@ export default function useAV2Settings(props:{
   //
   const [state, setState] = useState<ISettingsState>({
     alignmentType: properties.alignmentType.initialValue,
-    ntColorScheme: properties.ntColorScheme.initialValue,
     aaColorScheme: properties.aaColorScheme.initialValue,
     sortBy: properties.sortBy.initialValue,
     positionsToStyle: properties.positionsToStyle.initialValue,
     residueColoring: properties.residueColoring.initialValue,
-    showMinimap: properties.showMinimap.initialValue,
     showAnnotations: properties.showAnnotations.initialValue,
     showLogo: properties.showLogo.initialValue,
     removeDuplicateSequences: properties.removeDuplicateSequences.initialValue,
@@ -330,16 +310,11 @@ export default function useAV2Settings(props:{
   // updated if not valid.
   //
   const alignmentTypeChanged = useCallback((
-    newAlignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance
+    newAlignmentType: AminoAcidAlignmentTypeInstance
   )=>{
 
     if(
-      (newAlignmentType === AlignmentTypes.AMINOACID && (
-        !state.sortBy || !SequenceSorter.ALL_AMINO_ACID_SORTERS.includes(state.sortBy)
-      )) ||
-      (newAlignmentType === AlignmentTypes.NUCLEOTIDE && (
-        !state.sortBy || !SequenceSorter.ALL_NUCLEOTIDE_SORTERS.includes(state.sortBy)
-      ))
+      !state.sortBy || !SequenceSorter.list.includes(state.sortBy)
     ){
       setState((prevState) => { return {
         ...prevState,
@@ -522,48 +497,20 @@ export default function useAV2Settings(props:{
         </h3>
         <div className="options-box">
 
-          <label htmlFor={properties.alignmentType.propKey}>
-            Alignment Type:
-          </label>
-          <InputSelectSetting
-            {...properties.alignmentType}
-            currentValue={state.alignmentType}
-            onChange={alignmentTypeChanged}/>
-
           <label htmlFor={properties.sortBy.propKey}>
             Sort Order:
           </label>
 
           <InputSelectSetting
             {...properties.sortBy}
-            currentValue={state.sortBy}
-            allPossibleValues={state.alignmentType === AlignmentTypes.AMINOACID 
-              ? SequenceSorter.ALL_AMINO_ACID_SORTERS
-              : SequenceSorter.ALL_NUCLEOTIDE_SORTERS}/>
+            currentValue={state.sortBy}/>
 
-          {
-            state.alignmentType === AlignmentTypes.AMINOACID
-              ? (
-                <>
-                  <label htmlFor={properties.aaColorScheme.propKey}>
-                    Color Scheme:
-                  </label>
-                  <InputSelectSetting
-                    {...properties.aaColorScheme}
-                    currentValue={state.aaColorScheme}/>
-                </>
-              )
-              : (
-                <>
-                  <label htmlFor={properties.ntColorScheme.propKey}>
-                    Color Scheme:
-                  </label>
-                  <InputSelectSetting
-                    {...properties.ntColorScheme}
-                    currentValue={state.ntColorScheme}/>
-                </>
-              )
-          }
+          <label htmlFor={properties.aaColorScheme.propKey}>
+            Color Scheme:
+          </label>
+          <InputSelectSetting
+            {...properties.aaColorScheme}
+            currentValue={state.aaColorScheme}/>
 
           <label htmlFor={properties.residueColoring.propKey}>
             Residue Coloring:
@@ -637,13 +584,6 @@ export default function useAV2Settings(props:{
               }
             }}/>
 
-
-          <label htmlFor={properties.showMinimap.propKey}>
-            Show Minimap:
-          </label>
-          <InputBooleanSetting
-            {...properties.showMinimap}
-            currentValue={state.showMinimap}/>
 
           <label htmlFor={properties.showAnnotations.propKey}>
             Show Annotations:

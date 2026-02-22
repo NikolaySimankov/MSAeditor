@@ -7,9 +7,6 @@ import {
   AminoAcidAlignmentTypeInstance,
   AminoAcidColorSchemes,
   AminoacidColorSchemeInstance,
-  NucleotideAlignmentTypeInstance,
-  NucleotideColorSchemeInstance,
-  NucleotideColorSchemes,
   PositionsToStyleInstance,
   ResidueColoringInstance,
 } from "../../common/MolecularStyles";
@@ -49,14 +46,14 @@ export type MSABlocksAndLettersProps = {
   sequenceSet: "query" | "consensus" | "alignment";
 
   alignment: Alignment;
-  alignmentType: AminoAcidAlignmentTypeInstance | NucleotideAlignmentTypeInstance;
+  alignmentType: AminoAcidAlignmentTypeInstance;
   aaColorScheme?: AminoacidColorSchemeInstance;
-  ntColorScheme?: NucleotideColorSchemeInstance;
   sortBy: SequenceSorterInstance;
   positionsToStyle: PositionsToStyleInstance;
   residueColoring: ResidueColoringInstance;
 
   highlightPositionalMatches?: ISearchMatchDetails;
+  highlightColumnRange?: { startCol: number; endCol: number };
 
   residueHeight: number;
   residueWidth: number;
@@ -91,8 +88,8 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     alignment,
     alignmentType,
     aaColorScheme = AminoAcidColorSchemes.list[0],
-    ntColorScheme = NucleotideColorSchemes.list[0],
     highlightPositionalMatches,
+    highlightColumnRange,
     positionsToStyle,
     residueColoring,
     sortBy,
@@ -251,7 +248,6 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           
           alignmentType={alignmentType}
           aaColorScheme={aaColorScheme}
-          ntColorScheme={ntColorScheme}
           residueColoring={residueColoring}
           positionsToStyle={positionsToStyle}
           highlightPositionalMatches={highlightPositionalMatches}
@@ -272,7 +268,6 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           querySequence={querySliced}
           alignmentType={alignmentType}
           aaColorScheme={aaColorScheme}
-          ntColorScheme={ntColorScheme}
           positionsToStyle={positionsToStyle}
           residueColoring={residueColoring}
           fontSize={fontSize}
@@ -282,16 +277,34 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           horizontalWorldOffset={worldShiftLeftPx}
         ></MSALetters>
 
+        {highlightColumnRange && (() => {
+          const left = highlightColumnRange.startCol * residueWidth - (worldShiftLeftPx || 0);
+          const width = (highlightColumnRange.endCol - highlightColumnRange.startCol + 1) * residueWidth;
+          const top = -(worldShiftTopPx || 0);
+          const height = sequences.length * residueHeight;
+          return (
+            <div
+              className="av2-column-highlight-frame"
+              style={{
+                left,
+                top,
+                width,
+                height,
+              }}
+            />
+          );
+        })()}
+
       </div>
     );
   }, [
     canvasGenerator,
     highlightPositionalMatches,
+    highlightColumnRange,
     sequenceSet,
     alignment,
     alignmentType,
     aaColorScheme,
-    ntColorScheme,
     sequences,
     fontSize,
     matrixRendered,

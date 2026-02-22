@@ -7,6 +7,9 @@ import {
 } from "./components/AlignmentViewerHook";
 import { shallowEqual } from "react-redux";
 import useAV2Settings from "./components/settings/Settings";
+import { SequenceSidebar, IMotifHitInfo } from "./components/SequenceSidebar";
+import { reduxStore } from "./redux/ReduxStore";
+import { setWorldOffset } from "./redux/VirtualizationReducers";
 
 export default function App(){
   const triggerShowSearch = React.useRef<() => void | undefined>();
@@ -14,6 +17,7 @@ export default function App(){
   //local state
   const [state, setState] = useState({
     showSettings: true,
+    showSidebar: true,
     mainViewportVisibleIdxs: undefined as undefined | {
       seqIdxStart: number, seqIdxEnd: number,
       posIdxStart: number, posIdxEnd: number
@@ -22,7 +26,12 @@ export default function App(){
 
   const {
     showSettings,
+    showSidebar,
   } = state;
+
+  const [highlightColumnRange, setHighlightColumnRange] = useState<
+    { startCol: number; endCol: number } | undefined
+  >(undefined);
 
   const hideSettingsFn = useCallback(()=>{
     setState({
@@ -41,7 +50,6 @@ export default function App(){
   const {
     alignment,
     alignmentLoading,
-    ntColorScheme,
     aaColorScheme,
     alignmentType,
     showLogo,
@@ -49,14 +57,38 @@ export default function App(){
     positionsToStyle,
     residueColoring,
     showAnnotations,
-    showMinimap,
     sortBy,
     zoomLevel,
     barplots
   } = settings.currentlySelectedProperties;
 
-  //const colorScheme = alignmentType === AlignmentTypes.AMINOACID
-  //  ? aaColorScheme : ntColorScheme;
+  //const colorScheme = aaColorScheme;
+
+  const handleMotifHitSelect = useCallback((hit: IMotifHitInfo | null) => {
+    if (!hit) {
+      setHighlightColumnRange(undefined);
+      return;
+    }
+    setHighlightColumnRange({
+      startCol: hit.startPos,
+      endCol: hit.startPos + hit.length - 1,
+    });
+
+    // Scroll MSA to center on the selected columns
+    if (alignment) {
+      const virtId = `x_viewport_virtualization_${alignment.getUUID()}`;
+      const virtState = reduxStore.getState().virtualizations[virtId];
+      if (virtState) {
+        const midCol = (hit.startPos + hit.startPos + hit.length - 1) / 2;
+        const midPx = (midCol + 0.5) * virtState.cellSizePx;
+        const targetOffset = midPx - virtState.containerSizePx / 2;
+        reduxStore.dispatch(setWorldOffset({
+          virtualizationId: virtId,
+          worldOffsetPx: Math.max(0, targetOffset),
+        }));
+      }
+    }
+  }, [alignment]);
 
   //
   // settings box and main app rendering
@@ -85,7 +117,6 @@ export default function App(){
             alignment={alignment}
             alignmentType={alignmentType}
             aaColorScheme={aaColorScheme}
-            ntColorScheme={ntColorScheme}
             residueColoring={residueColoring}
             positionsToStyle={positionsToStyle}
             triggerShowSearch={triggerShowSearch}
@@ -101,9 +132,8 @@ export default function App(){
             sortBy={sortBy}
             disableSearch={false}
             disableSearchKeyboardShortcut={false}
-            showQuery={true}
+            showQuery={false}
             showConsensus={true}
-            showMinimap={showMinimap}
             showAnnotations={showAnnotations}
             showLogo={showLogo}
             logoOptions={{
@@ -111,6 +141,7 @@ export default function App(){
               logoType: logoType
             }}
             barplots={barplotsProps}
+            highlightColumnRange={highlightColumnRange}
           ></AlignmentViewer>
         </div>
       )
@@ -118,16 +149,15 @@ export default function App(){
     alignment,
     barplotsProps,
     logoType,
+    highlightColumnRange,
     positionsToStyle,
     residueColoring,
     logoSvgId,
-    showMinimap,
     showAnnotations,
     showLogo,
     sortBy,
     state,
     aaColorScheme,
-    ntColorScheme,
     alignmentType,
     zoomLevel
   ]);
@@ -202,7 +232,6 @@ export default function App(){
                         sortBy: sortBy,
                         alignmentType: alignmentType, 
                         aaColorScheme: aaColorScheme,
-                        ntColorScheme: ntColorScheme,
                         positionsToStyle: positionsToStyle, 
                         residueColoring: residueColoring, 
                         logoSvgId: logoSvgId,
@@ -288,6 +317,22 @@ export default function App(){
                     src={`${process.env.PUBLIC_URL}/settings.svg`}
                   />
                 </button>
+
+                <button
+                  id="sidebar-toggle-button"
+                  className="button-link sidebar-toggle"
+                  type="button"
+                  style={{ paddingRight: 0 }}
+                  title={showSidebar ? "Hide Sequence Ranking" : "Show Sequence Ranking"}
+                  onClick={()=>{
+                    setState(prev => ({
+                      ...prev,
+                      showSidebar: !prev.showSidebar,
+                    }));
+                  }}
+                >
+                  &#9776;
+                </button>
               </div> 
             </form>
           </div>
@@ -299,11 +344,11 @@ export default function App(){
     alignmentType,
     barplotsProps,
     aaColorScheme,
-    ntColorScheme,
     positionsToStyle, 
     residueColoring,
     logoSvgId,
     showSettings,
+    showSidebar,
     settings.dropZoneElement,
     settings.element,
     sortBy,
@@ -399,6 +444,14 @@ export default function App(){
       </div>
       {/*renderedSettingsBox*/}
       {renderedAlignment}
+      {alignment && (
+        <SequenceSidebar
+          alignment={alignment}
+          visible={showSidebar}
+          onClose={() => setState(prev => ({ ...prev, showSidebar: false }))}
+          onHitSelect={handleMotifHitSelect}
+        />
+      )}
     </>
   );
 };

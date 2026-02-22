@@ -3,7 +3,6 @@ import {
   AlignmentStyle,
   AlignmentTypes,
   AminoAcidAlignmentStyle,
-  NucleotideAlignmentStyle,
   PositionsToStyle,
   getLetterClassNames,
 } from "../MolecularStyles";
@@ -41,9 +40,6 @@ describe("MolecularStyles", () => {
     expect(
       AlignmentStyle.fromAlignmentType(AlignmentTypes.AMINOACID)
     ).toBeInstanceOf(AminoAcidAlignmentStyle);
-    expect(
-      AlignmentStyle.fromAlignmentType(AlignmentTypes.NUCLEOTIDE)
-    ).toBeInstanceOf(NucleotideAlignmentStyle);
   });
 
   it("Should handle getting a style for the 'all' position.", () => {
@@ -96,15 +92,6 @@ describe("MolecularStyles", () => {
       className: "aaAlignTypeClass",
       description: "Amino Acid Sequences",
       key: "aa",
-    });
-  });
-
-  it("Should handle getting a style for the 'nucleotide' alignment.", () => {
-    expect(AlignmentTypes.fromKey("nt")).toEqual({
-      allColorSchemes: [],
-      className: "ntAlignTypeClass",
-      description: "Nucleotide Sequences",
-      key: "nt",
     });
   });
 
