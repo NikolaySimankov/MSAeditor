@@ -118,7 +118,54 @@
         border-left: 3px solid #2196f3;
         padding-left: 11px;
     }
+
+    /* Rows marked as excluded */
+    &.excluded-row {
+        opacity: 0.5;
+        background: #fff8f8;
+        text-decoration: line-through;
+
+        &.selected {
+            background: #fde8e8;
+            border-left-color: #ef9a9a;
+        }
+    }
 }
+
+/* Row of id-name + exclude button */
+.id-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.row-exclude-btn {
+    flex-shrink: 0;
+    background: none;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    font-size: 11px;
+    padding: 1px 4px;
+    cursor: pointer;
+    color: #b00;
+    line-height: 1;
+
+    &:hover {
+        background: #fee;
+        border-color: #f99;
+    }
+
+    &.restore {
+        color: #4caf50;
+
+        &:hover {
+            background: #e8f5e9;
+            border-color: #a5d6a7;
+        }
+    }
+}
+
 
 .sequence-sidebar-id-name {
     font-weight: 600;

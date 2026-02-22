@@ -43,12 +43,14 @@ export type IAlignmentViewerLayoutProps = {
   consensus?: IMetadataContentAndHeight,
   query?: IMetadataContentAndHeight,
   positionalAxis?: IMetadataContentAndHeight,
+  fragmentCutRow?: IMetadataContentAndHeight,
   logoPlot?: IMetadataAndContent,
 
   showConsensus: boolean,
   showQuery: boolean,
   showPositionalAxis: boolean,
   showLogoPlot: boolean,
+  showFragmentCutRow: boolean,
 
   //misc
   titleFontSize: number;
@@ -107,11 +109,13 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     consensus,
     query,
     positionalAxis,
+    fragmentCutRow,
 
     showConsensus,
     showQuery,
     showPositionalAxis,
     showLogoPlot,
+    showFragmentCutRow,
 
     //misc
     showMetadata,
@@ -411,6 +415,10 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
         ? []
         : [accountForMetadata("query-metadata", "query")],
 
+      ...!showFragmentCutRow 
+        ? []
+        : [accountForMetadata("fragment-cut-metadata", "fragment-cut")],
+
       ...!showPositionalAxis 
         ? []
         : [accountForMetadata("position-axis-metadata", "position-axis")],
@@ -427,6 +435,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     showLogoPlot,
     showPositionalAxis,
     showQuery,
+    showFragmentCutRow,
   ]);
 
   const gridTemplateColumns = useMemo(()=>{
@@ -474,6 +483,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
             ${showLogoPlot && logoPlot && logoSizing.type === "adjustable-height" ? `${resizeBarSizePx}px` : ""}
             ${showConsensus && consensus ? `${consensus.heightPx}px` : ""} 
             ${showQuery && query ? `${query.heightPx}px` : ""} 
+            ${showFragmentCutRow && fragmentCutRow ? `${fragmentCutRow.heightPx}px` : ""}
             ${showPositionalAxis && positionalAxis ? `${positionalAxis.heightPx}px` : ""}
             auto
           `,
@@ -545,6 +555,15 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
             })
           }
 
+          { //fragment cut row
+            renderWidget({
+              key: `fcut`,
+              metadataAndContent: fragmentCutRow,
+              metadataGridArea: "fragment-cut-metadata",
+              contentGridArea: "fragment-cut",
+              forceHide: !showFragmentCutRow
+            })
+          }
 
           { //positional axis
             renderWidget({

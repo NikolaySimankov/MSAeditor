@@ -1,7 +1,8 @@
 /** App.scss */
-html, body {
+html,
+body {
   //prevent safari from bouncing - updated 11/2023
-  height  : 100%;
+  height: 100%;
   overflow: hidden;
   position: relative;
   overscroll-behavior-x: none; //prevent safari from going back as well
@@ -27,12 +28,17 @@ body {
   height: 100vh;
   display: flex;
   flex-direction: column;
+  transition: margin-right 0.2s ease;
 
-  .fullscreen-loading-indicator.hidden{
+  &.sidebar-open {
+    margin-right: 380px;
+  }
+
+  .fullscreen-loading-indicator.hidden {
     display: none;
   }
-  
-  .fullscreen-loading-indicator{
+
+  .fullscreen-loading-indicator {
     position: fixed;
     inset: 0;
     background-color: white;
@@ -40,10 +46,12 @@ body {
     z-index: 1901;
     display: grid;
     place-items: center;
-    
+
     .loader {
-      border: 3px solid #f3f3f3; /* Light grey */
-      border-top: 3px solid #3498db; /* Blue */
+      border: 3px solid #f3f3f3;
+      /* Light grey */
+      border-top: 3px solid #3498db;
+      /* Blue */
       border-radius: 50%;
       width: 48px;
       height: 48px;
@@ -51,7 +59,7 @@ body {
       position: relative;
     }
 
-    .spinner1{
+    .spinner1 {
       width: 24px;
       height: 24px;
       position: relative;
@@ -59,13 +67,15 @@ body {
       grid-auto-flow: column;
       place-items: center;
 
-      .circleHolder{
+      .circleHolder {
         height: 25px;
         width: 25px;
         display: grid;
         place-items: center;
 
-        .circle1, .circle2, .circle3{
+        .circle1,
+        .circle2,
+        .circle3 {
           height: 25px;
           width: 25px;
           background-color: black;
@@ -74,21 +84,25 @@ body {
         }
 
         //spinner #1
-        .spinner_b2T7z{
-          animation:spinner_xe7Qz 0.8s linear infinite;
+        .spinner_b2T7z {
+          animation: spinner_xe7Qz 0.8s linear infinite;
         }
-        .spinner_YRVVz{
-          animation-delay:-.65s;
+
+        .spinner_YRVVz {
+          animation-delay: -.65s;
         }
-        .spinner_c9oYz{
-          animation-delay:-.5s;
+
+        .spinner_c9oYz {
+          animation-delay: -.5s;
         }
-        @keyframes spinner_xe7Qz{
-          100%{
+
+        @keyframes spinner_xe7Qz {
+          100% {
             height: 25px;
             width: 25px;
           }
-          50%{
+
+          50% {
             height: 0px;
             width: 0px;
           }
@@ -97,76 +111,213 @@ body {
     }
 
     //spinner #1
-    .spinner_b2T7{
-      animation:spinner_xe7Q .8s linear infinite
+    .spinner_b2T7 {
+      animation: spinner_xe7Q .8s linear infinite
     }
-    .spinner_YRVV{
-      animation-delay:-.65s
+
+    .spinner_YRVV {
+      animation-delay: -.65s
     }
-    .spinner_c9oY{
-      animation-delay:-.5s
+
+    .spinner_c9oY {
+      animation-delay: -.5s
     }
-    @keyframes spinner_xe7Q{
-      93.75%,100%{r:3px}46.875%{r:.2px}
+
+    @keyframes spinner_xe7Q {
+
+      93.75%,
+      100% {
+        r: 3px
+      }
+
+      46.875% {
+        r: .2px
+      }
     }
 
     //spinner #2
-    .spinner_zWVm{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_PnZo 1.2s linear infinite
+    .spinner_zWVm {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_PnZo 1.2s linear infinite
     }
-    .spinner_gfyD{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_4j7o 1.2s linear infinite;animation-delay:.1s
+
+    .spinner_gfyD {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_4j7o 1.2s linear infinite;
+      animation-delay: .1s
     }
-    .spinner_T5JJ{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_fLK4 1.2s linear infinite;animation-delay:.1s
+
+    .spinner_T5JJ {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_fLK4 1.2s linear infinite;
+      animation-delay: .1s
     }
-    .spinner_E3Wz{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_tDji 1.2s linear infinite;animation-delay:.2s
+
+    .spinner_E3Wz {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_tDji 1.2s linear infinite;
+      animation-delay: .2s
     }
-    .spinner_g2vs{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_CMiT 1.2s linear infinite;animation-delay:.2s
+
+    .spinner_g2vs {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_CMiT 1.2s linear infinite;
+      animation-delay: .2s
     }
-    .spinner_ctYB{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_cHKR 1.2s linear infinite;animation-delay:.2s
+
+    .spinner_ctYB {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_cHKR 1.2s linear infinite;
+      animation-delay: .2s
     }
-    .spinner_BDNj{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_Re6e 1.2s linear infinite;animation-delay:.3s
+
+    .spinner_BDNj {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_Re6e 1.2s linear infinite;
+      animation-delay: .3s
     }
-    .spinner_rCw3{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_EJmJ 1.2s linear infinite;animation-delay:.3s
+
+    .spinner_rCw3 {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_EJmJ 1.2s linear infinite;
+      animation-delay: .3s
     }
-    .spinner_Rszm{
-      animation:spinner_5QiW 1.2s linear infinite,spinner_YJOP 1.2s linear infinite;animation-delay:.4s
+
+    .spinner_Rszm {
+      animation: spinner_5QiW 1.2s linear infinite, spinner_YJOP 1.2s linear infinite;
+      animation-delay: .4s
     }
-    @keyframes spinner_5QiW{
-      0%,50%{width:7.33px;height:7.33px}25%{width:1.33px;height:1.33px}
+
+    @keyframes spinner_5QiW {
+
+      0%,
+      50% {
+        width: 7.33px;
+        height: 7.33px
+      }
+
+      25% {
+        width: 1.33px;
+        height: 1.33px
+      }
     }
-    @keyframes spinner_PnZo{
-      0%,50%{x:1px;y:1px}25%{x:4px;y:4px}
+
+    @keyframes spinner_PnZo {
+
+      0%,
+      50% {
+        x: 1px;
+        y: 1px
+      }
+
+      25% {
+        x: 4px;
+        y: 4px
+      }
     }
-    @keyframes spinner_4j7o{
-      0%,50%{x:8.33px;y:1px}25%{x:11.33px;y:4px}
+
+    @keyframes spinner_4j7o {
+
+      0%,
+      50% {
+        x: 8.33px;
+        y: 1px
+      }
+
+      25% {
+        x: 11.33px;
+        y: 4px
+      }
     }
-    @keyframes spinner_fLK4{
-      0%,50%{x:1px;y:8.33px}25%{x:4px;y:11.33px}
+
+    @keyframes spinner_fLK4 {
+
+      0%,
+      50% {
+        x: 1px;
+        y: 8.33px
+      }
+
+      25% {
+        x: 4px;
+        y: 11.33px
+      }
     }
-    @keyframes spinner_tDji{
-      0%,50%{x:15.66px;y:1px}25%{x:18.66px;y:4px}
+
+    @keyframes spinner_tDji {
+
+      0%,
+      50% {
+        x: 15.66px;
+        y: 1px
+      }
+
+      25% {
+        x: 18.66px;
+        y: 4px
+      }
     }
-    @keyframes spinner_CMiT{
-      0%,50%{x:8.33px;y:8.33px}25%{x:11.33px;y:11.33px}
+
+    @keyframes spinner_CMiT {
+
+      0%,
+      50% {
+        x: 8.33px;
+        y: 8.33px
+      }
+
+      25% {
+        x: 11.33px;
+        y: 11.33px
+      }
     }
-    @keyframes spinner_cHKR{
-      0%,50%{x:1px;y:15.66px}25%{x:4px;y:18.66px}
+
+    @keyframes spinner_cHKR {
+
+      0%,
+      50% {
+        x: 1px;
+        y: 15.66px
+      }
+
+      25% {
+        x: 4px;
+        y: 18.66px
+      }
     }
-    @keyframes spinner_Re6e{
-      0%,50%{x:15.66px;y:8.33px}25%{x:18.66px;y:11.33px}
+
+    @keyframes spinner_Re6e {
+
+      0%,
+      50% {
+        x: 15.66px;
+        y: 8.33px
+      }
+
+      25% {
+        x: 18.66px;
+        y: 11.33px
+      }
     }
-    @keyframes spinner_EJmJ{
-      0%,50%{x:8.33px;y:15.66px}25%{x:11.33px;y:18.66px}
+
+    @keyframes spinner_EJmJ {
+
+      0%,
+      50% {
+        x: 8.33px;
+        y: 15.66px
+      }
+
+      25% {
+        x: 11.33px;
+        y: 18.66px
+      }
     }
-    @keyframes spinner_YJOP{
-      0%,50%{x:15.66px;y:15.66px}25%{x:18.66px;y:18.66px}
+
+    @keyframes spinner_YJOP {
+
+      0%,
+      50% {
+        x: 15.66px;
+        y: 15.66px
+      }
+
+      25% {
+        x: 18.66px;
+        y: 18.66px
+      }
     }
   }
 
@@ -203,39 +354,89 @@ body {
           font-size: 2em;
         }
 
-        .settings-alignment-description{
+        .settings-alignment-description {
           font-size: 10px;
           order: 2;
           flex-grow: 50;
           display: flex;
           flex-direction: column;
+
           h3 {
             margin: 0;
           }
+
           h4 {
             margin: 0;
           }
         }
 
-        a, button {
+        a,
+        button {
           padding: 0px 2px;
           order: 7;
           font-size: 0;
           margin: 0;
           border: 0;
         }
+
         a.github-link {
           order: 3;
           font-size: 0;
         }
+
         button.download {
           order: 4;
         }
+
         button.search-button {
           order: 5;
         }
-        button.settings-toggle{
-          order: 6;
+
+        button.sidebar-toggle {
+          order: 7;
+        }
+
+        /* Editing toolbar buttons */
+        .toolbar-separator {
+          order: 8;
+          width: 1px;
+          height: 16px;
+          background-color: #ccc;
+          margin: 0 2px;
+        }
+
+        .toolbar-btn {
+          font-size: 12px !important;
+          padding: 1px 4px !important;
+          order: 9;
+          border-radius: 3px;
+          text-decoration: none;
+          color: #333;
+          background: #f5f5f5 !important;
+          border: 1px solid #ccc !important;
+          cursor: pointer;
+          white-space: nowrap;
+
+          &:hover:not(:disabled) {
+            background: #e0e7ff !important;
+            border-color: #7c83d1 !important;
+          }
+
+          &.disabled-btn,
+          &:disabled {
+            opacity: 0.4;
+            cursor: default;
+          }
+
+          &.remove-row-btn {
+            background: #fee !important;
+            border-color: #f99 !important;
+            color: #b00;
+
+            &:hover {
+              background: #fcc !important;
+            }
+          }
         }
       }
     }
@@ -270,8 +471,10 @@ button.button-link {
   position: absolute;
   bottom: 0;
   right: 0;
-  border: 3px solid #f3f3f3; /* Light grey */
-  border-top: 3px solid #3498db; /* Blue */
+  border: 3px solid #f3f3f3;
+  /* Light grey */
+  border-top: 3px solid #3498db;
+  /* Blue */
   border-radius: 50%;
   width: 14px;
   height: 14px;
@@ -282,6 +485,7 @@ button.button-link {
   0% {
     transform: rotate(0deg);
   }
+
   100% {
     transform: rotate(360deg);
   }

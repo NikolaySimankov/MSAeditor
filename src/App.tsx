@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import "./App.scss";
 import { downloadFullViewportSVG } from "./common/FileExporter"
 import { 
@@ -10,6 +10,78 @@ import useAV2Settings from "./components/settings/Settings";
 import { SequenceSidebar, IMotifHitInfo } from "./components/SequenceSidebar";
 import { reduxStore } from "./redux/ReduxStore";
 import { setWorldOffset } from "./redux/VirtualizationReducers";
+import { DEFAULT_ANNOTATION_FIELDS } from "./common/Annotations";
+import { SequenceSorter } from "./common/AlignmentSorter";
+import { Alignment } from "./common/Alignment";
+import JSZip from "jszip";
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Edit-history reducer (cut positions, fragment names, excluded rows)
+// ──────────────────────────────────────────────────────────────────────────────
+interface IEditSnapshot {
+  cutPositions: number[];
+  fragmentNames: string[];
+  excludedRows: number[];
+}
+interface IEditHistory {
+  past: IEditSnapshot[];
+  present: IEditSnapshot;
+  future: IEditSnapshot[];
+}
+type EditAction =
+  | { type: "TOGGLE_CUT"; afterCol: number }
+  | { type: "RENAME_FRAGMENT"; fragIdx: number; name: string }
+  | { type: "TOGGLE_ROW_EXCLUDED"; rowIdx: number }
+  | { type: "UNDO" }
+  | { type: "REDO" };
+
+function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
+  const applyPresent = (next: IEditSnapshot): IEditHistory => ({
+    past: [...state.past, state.present],
+    present: next,
+    future: [],
+  });
+  switch (action.type) {
+    case "TOGGLE_CUT": {
+      const prev = state.present.cutPositions;
+      const next = prev.includes(action.afterCol)
+        ? prev.filter((c) => c !== action.afterCol)
+        : [...prev, action.afterCol];
+      return applyPresent({ ...state.present, cutPositions: next });
+    }
+    case "RENAME_FRAGMENT": {
+      const names = [...state.present.fragmentNames];
+      names[action.fragIdx] = action.name;
+      return applyPresent({ ...state.present, fragmentNames: names });
+    }
+    case "TOGGLE_ROW_EXCLUDED": {
+      const prev = state.present.excludedRows;
+      const next = prev.includes(action.rowIdx)
+        ? prev.filter((r) => r !== action.rowIdx)
+        : [...prev, action.rowIdx];
+      return applyPresent({ ...state.present, excludedRows: next });
+    }
+    case "UNDO":
+      if (state.past.length === 0) return state;
+      return {
+        past: state.past.slice(0, -1),
+        present: state.past[state.past.length - 1],
+        future: [state.present, ...state.future],
+      };
+    case "REDO":
+      if (state.future.length === 0) return state;
+      return {
+        past: [...state.past, state.present],
+        present: state.future[0],
+        future: state.future.slice(1),
+      };
+  }
+}
+const initialEditHistory: IEditHistory = {
+  past: [],
+  present: { cutPositions: [], fragmentNames: [], excludedRows: [] },
+  future: [],
+};
 
 export default function App(){
   const triggerShowSearch = React.useRef<() => void | undefined>();
@@ -17,7 +89,6 @@ export default function App(){
   //local state
   const [state, setState] = useState({
     showSettings: true,
-    showSidebar: true,
     mainViewportVisibleIdxs: undefined as undefined | {
       seqIdxStart: number, seqIdxEnd: number,
       posIdxStart: number, posIdxEnd: number
@@ -26,8 +97,18 @@ export default function App(){
 
   const {
     showSettings,
-    showSidebar,
   } = state;
+
+  // Always add sidebar-open class since sidebar is permanently visible
+  useEffect(() => {
+    const root = document.getElementById('root');
+    if (root) {
+      root.classList.add('sidebar-open');
+    }
+    return () => {
+      root?.classList.remove('sidebar-open');
+    };
+  }, []);
 
   const [highlightColumnRange, setHighlightColumnRange] = useState<
     { startCol: number; endCol: number } | undefined
@@ -36,6 +117,27 @@ export default function App(){
   const [highlightRowRange, setHighlightRowRange] = useState<
     { startRow: number; endRow: number } | undefined
   >(undefined);
+
+  // Edit history (cuts, fragment names, excluded rows)
+  const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
+  const { cutPositions, fragmentNames, excludedRows } = editHistory.present;
+  const canUndo = editHistory.past.length > 0;
+  const canRedo = editHistory.future.length > 0;
+
+  const handleCutToggle = useCallback((afterCol: number) => {
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol });
+  }, []);
+
+  const handleFragmentRenamed = useCallback((fragIdx: number, name: string) => {
+    dispatchEdit({ type: "RENAME_FRAGMENT", fragIdx, name });
+  }, []);
+
+  const handleToggleRowExcluded = useCallback((rowIdx: number) => {
+    dispatchEdit({ type: "TOGGLE_ROW_EXCLUDED", rowIdx });
+  }, []);
+
+  const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
+  const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
 
   const hideSettingsFn = useCallback(()=>{
     setState({
@@ -68,24 +170,54 @@ export default function App(){
 
   //const colorScheme = aaColorScheme;
 
+  // ── Display alignment: filter out excluded rows ────────────────────────────
+  const { displayAlignment, origToDisplayIdx } = useMemo(() => {
+    if (!alignment || excludedRows.length === 0) {
+      // No exclusions → identity mapping
+      const identity = new Map<number, number>();
+      const seqs = alignment?.getSequences() ?? [];
+      seqs.forEach((_, i) => identity.set(i, i));
+      return { displayAlignment: alignment, origToDisplayIdx: identity };
+    }
+    const excludedSet = new Set(excludedRows);
+    const allSeqs = alignment.getSequences(); // input order
+    const kept: typeof allSeqs = [];
+    const mapping = new Map<number, number>();
+    allSeqs.forEach((seq, origIdx) => {
+      if (!excludedSet.has(origIdx)) {
+        mapping.set(origIdx, kept.length);
+        kept.push(seq);
+      }
+    });
+    const filtered = new Alignment({
+      name: alignment.getName(),
+      sequencesAsInput: kept,
+      supressParseTime: true,
+    });
+    return { displayAlignment: filtered, origToDisplayIdx: mapping };
+  }, [alignment, excludedRows]);
+
   const handleSequenceSelect = useCallback((seqIdx: number | null) => {
     if (seqIdx === null) {
       setHighlightRowRange(undefined);
       return;
     }
+    // Store the original index for the highlight
     setHighlightRowRange({ startRow: seqIdx, endRow: seqIdx });
-    if (!alignment) return;
-    const virtId = `y_viewport_virtualization_${alignment.getUUID()}`;
+    // Scroll to the mapped index in the display alignment
+    const displayIdx = origToDisplayIdx.get(seqIdx);
+    if (!displayAlignment || displayIdx === undefined) return;
+    const virtId = `y_viewport_virtualization_${displayAlignment.getUUID()}`;
     const virtState = reduxStore.getState().virtualizations[virtId];
     if (virtState) {
-      const midPx = (seqIdx + 0.5) * virtState.cellSizePx;
+      const midPx = (displayIdx + 0.5) * virtState.cellSizePx;
       const targetOffset = midPx - virtState.containerSizePx / 2;
       reduxStore.dispatch(setWorldOffset({
         virtualizationId: virtId,
         worldOffsetPx: Math.max(0, targetOffset),
       }));
     }
-  }, [alignment]);
+  }, [displayAlignment, origToDisplayIdx]);
 
   const handleMotifHitSelect = useCallback((hit: IMotifHitInfo | null) => {
     if (!hit) {
@@ -98,8 +230,8 @@ export default function App(){
     });
 
     // Scroll MSA to center on the selected columns
-    if (alignment) {
-      const virtId = `x_viewport_virtualization_${alignment.getUUID()}`;
+    if (displayAlignment) {
+      const virtId = `x_viewport_virtualization_${displayAlignment.getUUID()}`;
       const virtState = reduxStore.getState().virtualizations[virtId];
       if (virtState) {
         const midCol = (hit.startPos + hit.startPos + hit.length - 1) / 2;
@@ -111,7 +243,158 @@ export default function App(){
         }));
       }
     }
-  }, [alignment]);
+  }, [displayAlignment]);
+
+  // Map highlight row range from original indices to display indices
+  const displayHighlightRowRange = useMemo(() => {
+    if (!highlightRowRange) return undefined;
+    const startDisplay = origToDisplayIdx.get(highlightRowRange.startRow);
+    const endDisplay = origToDisplayIdx.get(highlightRowRange.endRow);
+    if (startDisplay === undefined || endDisplay === undefined) return undefined;
+    return { startRow: startDisplay, endRow: endDisplay };
+  }, [highlightRowRange, origToDisplayIdx]);
+
+  //
+  // MSA editing: save / export helpers
+  //
+  const buildFastaForColumns = useCallback((
+    startCol: number, endCol: number, excludedSet: Set<number>
+  ) => {
+    if (!alignment) return "";
+    const sequences = alignment.getSequences(sortBy);
+    const lines: string[] = [];
+    sequences.forEach((seq, seqIdx) => {
+      if (excludedSet.has(seqIdx)) return;
+      const id =
+        seq.annotations[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] ||
+        seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ||
+        `seq${seqIdx + 1}`;
+      const subSeq = seq.sequence.slice(startCol, endCol + 1);
+      lines.push(`>${id}\n${subSeq}`);
+    });
+    return lines.join("\n");
+  }, [alignment, sortBy]);
+
+  const downloadText = useCallback((text: string, filename: string) => {
+    const blob = new Blob([text], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!alignment) return;
+    const excludedSet = new Set(excludedRows);
+    const numCols = alignment.getSequenceLength();
+    const content = buildFastaForColumns(0, numCols - 1, excludedSet);
+    const filename = `${alignment.getName().replace(/\.[^.]+$/, "")}.fa`;
+
+    // Try File System Access API to let user choose save location
+    if (typeof (window as any).showSaveFilePicker === "function") {
+      try {
+        const fileHandle = await (window as any).showSaveFilePicker({
+          suggestedName: filename,
+          types: [{
+            description: "FASTA file",
+            accept: { "text/plain": [".fa", ".fasta", ".a2m"] },
+          }],
+        });
+        const writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+        return;
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    downloadText(content, filename);
+  }, [alignment, excludedRows, buildFastaForColumns, downloadText]);
+
+  const handleExportFragments = useCallback(async () => {
+    if (!alignment) return;
+    const numCols = alignment.getSequenceLength();
+    const excludedSet = new Set(excludedRows);
+    const sortedCuts = [...new Set(cutPositions)].sort((a, b) => a - b);
+
+    // Build fragment boundaries (same logic as FragmentCutRow)
+    const frags: Array<{ name: string; startCol: number; endCol: number }> = [];
+    let fragStart = 0;
+    for (const cut of sortedCuts) {
+      if (cut >= fragStart && cut < numCols - 1) {
+        frags.push({
+          name: fragmentNames[frags.length] ?? `Fragment_${frags.length + 1}`,
+          startCol: fragStart,
+          endCol: cut,
+        });
+        fragStart = cut + 1;
+      }
+    }
+    frags.push({
+      name: fragmentNames[frags.length] ?? `Fragment_${frags.length + 1}`,
+      startCol: fragStart,
+      endCol: numCols - 1,
+    });
+
+    // Base name: input file name without extension
+    const baseName = alignment.getName().replace(/\.[^.]+$/, "");
+
+    // Build filename for each fragment: baseName_fragmentName.fa
+    const buildFilename = (fragName: string) => {
+      const safeName = fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_");
+      return `${baseName}_${safeName}.fa`;
+    };
+
+    // Try File System Access API to write directly to a user-chosen folder
+    if (typeof (window as any).showDirectoryPicker === "function") {
+      try {
+        const dirHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({
+          mode: "readwrite",
+        });
+        for (const frag of frags) {
+          const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+          const filename = buildFilename(frag.name);
+          const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
+          const writable = await (fileHandle as any).createWritable();
+          await writable.write(content);
+          await writable.close();
+        }
+        return; // success — no fallback needed
+      } catch (err: any) {
+        // User cancelled the picker or API error — fall through to download
+        if (err?.name === "AbortError") return;
+      }
+    }
+
+    // Fallback: bundle all fragment files into a ZIP and download
+    const zip = new JSZip();
+    const folderName = `${baseName}_fragments`;
+    const folder = zip.folder(folderName)!;
+    for (const frag of frags) {
+      const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+      folder.file(buildFilename(frag.name), content);
+    }
+    const blob = await zip.generateAsync({ type: "blob" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${folderName}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [alignment, excludedRows, cutPositions, fragmentNames, buildFastaForColumns, downloadText]);
+
+  // Remove / restore the currently highlighted row
+  const handleRemoveHighlightedRow = useCallback(() => {
+    if (highlightRowRange !== undefined) {
+      handleToggleRowExcluded(highlightRowRange.startRow);
+    }
+  }, [highlightRowRange, handleToggleRowExcluded]);
 
   //
   // settings box and main app rendering
@@ -132,12 +415,12 @@ export default function App(){
   ]);
 
   const renderedAlignment = useMemo(()=>{
-    return !alignment 
+    return !displayAlignment 
       ? undefined 
       : (
         <div className="app-content">
           <AlignmentViewer
-            alignment={alignment}
+            alignment={displayAlignment}
             alignmentType={alignmentType}
             aaColorScheme={aaColorScheme}
             residueColoring={residueColoring}
@@ -165,16 +448,21 @@ export default function App(){
             }}
             barplots={barplotsProps}
             highlightColumnRange={highlightColumnRange}
-            highlightRowRange={highlightRowRange}
+            highlightRowRange={displayHighlightRowRange}
+            showFragmentCutRow={true}
+            cutPositions={cutPositions}
+            fragmentNames={fragmentNames}
+            onCutToggle={handleCutToggle}
+            onFragmentRenamed={handleFragmentRenamed}
           ></AlignmentViewer>
         </div>
       )
   }, [
-    alignment,
+    displayAlignment,
     barplotsProps,
     logoType,
     highlightColumnRange,
-    highlightRowRange,
+    displayHighlightRowRange,
     positionsToStyle,
     residueColoring,
     logoSvgId,
@@ -184,7 +472,11 @@ export default function App(){
     state,
     aaColorScheme,
     alignmentType,
-    zoomLevel
+    zoomLevel,
+    cutPositions,
+    fragmentNames,
+    handleCutToggle,
+    handleFragmentRenamed,
   ]);
 
   //
@@ -343,21 +635,76 @@ export default function App(){
                   />
                 </button>
 
+
+
+                {/* Editing toolbar */}
+                <span className="toolbar-separator" />
+
                 <button
-                  id="sidebar-toggle-button"
-                  className="button-link sidebar-toggle"
+                  id="save-button"
+                  className={`button-link toolbar-btn${!alignment ? " hide" : ""}`}
                   type="button"
-                  style={{ paddingRight: 0 }}
-                  title={showSidebar ? "Hide Sequence Ranking" : "Show Sequence Ranking"}
-                  onClick={()=>{
-                    setState(prev => ({
-                      ...prev,
-                      showSidebar: !prev.showSidebar,
-                    }));
-                  }}
+                  title="Save MSA as FASTA"
+                  onClick={handleSave}
                 >
-                  &#9776;
+                  &#128190;
                 </button>
+
+                <button
+                  id="export-fragments-button"
+                  className={`button-link toolbar-btn${(!alignment || cutPositions.length === 0) ? " disabled-btn" : ""}`}
+                  type="button"
+                  title={cutPositions.length === 0
+                    ? "No cut positions — click the cut-row to define fragment boundaries first"
+                    : `Export ${cutPositions.length + 1} fragment(s) as FASTA files`}
+                  onClick={handleExportFragments}
+                  disabled={cutPositions.length === 0 || !alignment}
+                >
+                  &#9986; Export
+                </button>
+
+                <span className="toolbar-separator" />
+
+                <button
+                  id="undo-button"
+                  className={`button-link toolbar-btn${!canUndo ? " disabled-btn" : ""}`}
+                  type="button"
+                  title="Undo"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                >
+                  &#8630;
+                </button>
+
+                <button
+                  id="redo-button"
+                  className={`button-link toolbar-btn${!canRedo ? " disabled-btn" : ""}`}
+                  type="button"
+                  title="Redo"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                >
+                  &#8631;
+                </button>
+
+                {alignment && highlightRowRange !== undefined && (
+                  <>
+                    <span className="toolbar-separator" />
+                    <button
+                      id="remove-row-button"
+                      className="button-link toolbar-btn remove-row-btn"
+                      type="button"
+                      title={
+                        excludedRows.includes(highlightRowRange.startRow)
+                          ? `Restore row ${highlightRowRange.startRow + 1}`
+                          : `Remove row ${highlightRowRange.startRow + 1} from MSA`
+                      }
+                      onClick={handleRemoveHighlightedRow}
+                    >
+                      {excludedRows.includes(highlightRowRange.startRow) ? "\u21A9 Restore Row" : "\u2715 Remove Row"}
+                    </button>
+                  </>
+                )}
               </div> 
             </form>
           </div>
@@ -373,11 +720,20 @@ export default function App(){
     residueColoring,
     logoSvgId,
     showSettings,
-    showSidebar,
     settings.dropZoneElement,
     settings.element,
     sortBy,
     state,
+    cutPositions,
+    excludedRows,
+    highlightRowRange,
+    canUndo,
+    canRedo,
+    handleSave,
+    handleExportFragments,
+    handleUndo,
+    handleRedo,
+    handleRemoveHighlightedRow,
   ]);
   
   return (
@@ -472,10 +828,10 @@ export default function App(){
       {alignment && (
         <SequenceSidebar
           alignment={alignment}
-          visible={showSidebar}
-          onClose={() => setState(prev => ({ ...prev, showSidebar: false }))}
           onHitSelect={handleMotifHitSelect}
           onSequenceSelect={handleSequenceSelect}
+          excludedRows={excludedRows}
+          onRowExcludeToggle={handleToggleRowExcluded}
         />
       )}
     </>

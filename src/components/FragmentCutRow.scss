@@ -1,0 +1,95 @@
+/** FragmentCutRow.scss */
+
+.fragment-cut-row-inner {
+    cursor: crosshair;
+    user-select: none;
+    overflow: visible;
+
+    /* SVG — purely visual, clicks handled by the wrapper div */
+    .fcut-svg {
+        position: absolute;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+    }
+
+    .fcut-bg-odd {
+        fill: #f3e6fb;
+    }
+
+    /* Placed cut line */
+    .fcut-line {
+        stroke: #c62828;
+        stroke-width: 2;
+        stroke-dasharray: 4 2;
+        pointer-events: none;
+    }
+
+    /* Hover-preview line (not yet committed) */
+    .fcut-preview {
+        stroke: #9e9e9e;
+        stroke-width: 1.5;
+        stroke-dasharray: 3 3;
+        pointer-events: none;
+    }
+
+    /* ✂ scissors icon */
+    .fcut-scissors {
+        font-size: 11px;
+        fill: #c62828;
+        pointer-events: none;
+        dominant-baseline: middle;
+    }
+
+    /* × remove hint shown on hover-over-existing-cut */
+    .fcut-remove-hint {
+        font-size: 13px;
+        font-weight: 700;
+        fill: #c62828;
+        pointer-events: none;
+        dominant-baseline: middle;
+    }
+
+    /* HTML label overlays */
+    .fcut-label-wrapper {
+        position: absolute;
+        top: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 2;
+        overflow: hidden;
+    }
+
+    .fcut-name {
+        font-size: 10px;
+        font-weight: 600;
+        color: #37474f;
+        cursor: text;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 0 6px;
+        pointer-events: auto;
+
+        &:hover {
+            text-decoration: underline dotted;
+        }
+    }
+
+    .fcut-name-input {
+        font-size: 10px;
+        width: 90%;
+        border: 1px solid #90caf9;
+        border-radius: 3px;
+        padding: 0 3px;
+        outline: none;
+        background: #fff;
+        pointer-events: auto;
+
+        &:focus {
+            border-color: #1565c0;
+        }
+    }
+}

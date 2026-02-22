@@ -47,6 +47,7 @@ import { useListenForSearchKeypresses } from "./search/SearchKeysListenerHook";
 import { MSABlocksAndLetters } from "./msa-blocks-and-letters/MSABlocksAndLetters";
 import { getCachedCanvasGenerators } from "./msa-blocks-and-letters/MSABlockGenerator";
 import { AlignmentSpreadsheet, IAlignmentSpreadsheetProps } from "./alignment-metadata/AlignmentSpreadsheetHook";
+import { FragmentCutRow } from "./FragmentCutRow";
 
 
 //
@@ -65,6 +66,12 @@ export type IAlignmentViewerProps = {
     posIdxStart: number,
     posIdxEnd: number
   }) => void;
+
+  /* Fragment cutting */
+  cutPositions?: number[];
+  fragmentNames?: string[];
+  onCutToggle?: (afterCol: number) => void;
+  onFragmentRenamed?: (fragIdx: number, newName: string) => void;
 } & Partial<Readonly<typeof defaultProps>>;
 
 
@@ -91,6 +98,7 @@ const defaultProps = {
 
   showAnnotations: true as boolean,
   showConsensus: true as boolean,
+  showFragmentCutRow: true as boolean,
   showLogo: true as boolean,
   showQuery: true as boolean,
   showRuler: true as boolean,
@@ -172,6 +180,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     residueColoring,
     showAnnotations,
     showConsensus,
+    showFragmentCutRow,
     showLogo,
     showQuery,
     showRuler,
@@ -180,6 +189,13 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     ...defaultProps,
     ...props
   };
+
+  const {
+    cutPositions = [] as number[],
+    fragmentNames = [] as string[],
+    onCutToggle,
+    onFragmentRenamed,
+  } = props;
   
   const {
     alignmentType = alignment.getPredictedType()
@@ -347,22 +363,44 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     handleMouseStoppedHoveringVert
   ]);
 
-  //logos
+  //logos – click on the logo row to toggle a fragment cut
+  const handleLogoClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onCutToggle) return;
+      // Get the current horizontal scroll offset from Redux
+      const virtId = `x_viewport_virtualization_${alignmentUUID}`;
+      const virtState = reduxStore.getState().virtualizations[virtId];
+      const scrollOffsetPx = virtState?.worldOffsetPx ?? 0;
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const xInContainer = e.clientX - rect.left;
+      const col = Math.floor((xInContainer + scrollOffsetPx) / residueWidth);
+      const afterCol = Math.min(Math.max(0, col), alignment.getSequenceLength() - 2);
+      onCutToggle(afterCol);
+    },
+    [onCutToggle, residueWidth, alignment, alignmentUUID]
+  );
+
   const renderedSequenceLogo = useMemo(() => {
     return attachEventHorizListeners({
       horizContent: true,
       content: (
-        <SequenceLogo
-          svgId={logoOptions.svgId}
-          alignment={alignment}
-          alignmentType={alignmentType}
-          aaColorScheme={aaColorScheme}
-          positionsToStyle={positionsToStyle}
-          glyphWidth={residueWidth}
-          logoType={logoOptions.logoType}
-          tooltipPlacement={logoOptions.tooltipPlacement}
-          horizontalVirtualization={xViewportResponderVirtualization}
-        />
+        <div
+          onClick={handleLogoClick}
+          style={{ cursor: onCutToggle ? "crosshair" : undefined }}
+        >
+          <SequenceLogo
+            svgId={logoOptions.svgId}
+            alignment={alignment}
+            alignmentType={alignmentType}
+            aaColorScheme={aaColorScheme}
+            positionsToStyle={positionsToStyle}
+            glyphWidth={residueWidth}
+            logoType={logoOptions.logoType}
+            tooltipPlacement={logoOptions.tooltipPlacement}
+            horizontalVirtualization={xViewportResponderVirtualization}
+          />
+        </div>
       )
     });
   }, [
@@ -373,7 +411,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     xViewportResponderVirtualization,
     alignmentType,
     aaColorScheme,
-    attachEventHorizListeners
+    attachEventHorizListeners,
+    handleLogoClick,
+    onCutToggle,
   ]);
 
   //barplots
@@ -501,6 +541,37 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     singleLineHeight
   ]);
 
+  //fragment cut row
+  const cutRowHeightPx = Math.max(singleLineHeight, 20) * 2;
+  const renderedFragmentCutRow: IMetadataContentAndHeight | undefined = useMemo(() => {
+    if (!showFragmentCutRow || !onCutToggle || !onFragmentRenamed) return undefined;
+    return {
+      metadata: "Cuts",
+      content: (
+        <FragmentCutRow
+          numColumns={alignment.getSequenceLength()}
+          residueWidth={residueWidth}
+          rowHeightPx={cutRowHeightPx}
+          cutPositions={cutPositions}
+          fragmentNames={fragmentNames}
+          horizontalVirtualization={xViewportResponderVirtualization}
+          onFragmentRenamed={onFragmentRenamed}
+        />
+      ),
+      heightPx: cutRowHeightPx,
+    };
+  }, [
+    showFragmentCutRow,
+    alignment,
+    residueWidth,
+    cutRowHeightPx,
+    cutPositions,
+    fragmentNames,
+    xViewportResponderVirtualization,
+    onCutToggle,
+    onFragmentRenamed,
+  ]);
+
   const closeSearch = useCallback(()=>{
     setShowSearch(false);
   }, []);
@@ -562,10 +633,13 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
         showLogoPlot={showLogo}
         showQuery={showQuery}
         showConsensus={showConsensus}
+        showFragmentCutRow={showFragmentCutRow && !!onCutToggle && !!onFragmentRenamed}
         metadataSizing={metadataSizing}
         logoSizing={logoSizing}
         barplotSizing={barplotSizing}
         titleFontSize={annotationFontSize}
+
+        fragmentCutRow={renderedFragmentCutRow}
 
         alignmentDetails={{
           metadata: attachEventHorizListeners({

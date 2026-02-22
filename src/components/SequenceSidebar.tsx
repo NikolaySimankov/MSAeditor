@@ -30,10 +30,12 @@ export interface ISequenceIdMatch {
 
 export interface ISequenceSidebarProps {
   alignment: Alignment;
-  visible: boolean;
-  onClose: () => void;
   onHitSelect?: (hit: IMotifHitInfo | null) => void;
   onSequenceSelect?: (seqIdx: number | null) => void;
+  /** Indices of rows that have been excluded from MSA exports */
+  excludedRows?: number[];
+  /** Toggle a row's excluded state */
+  onRowExcludeToggle?: (seqIdx: number) => void;
 }
 
 interface IMotifHit {
@@ -144,7 +146,12 @@ function searchSequenceIds(
 }
 
 export function SequenceSidebar(props: ISequenceSidebarProps) {
-  const { alignment, visible, onClose, onHitSelect, onSequenceSelect } = props;
+  const {
+    alignment,
+    onHitSelect, onSequenceSelect,
+    excludedRows = [],
+    onRowExcludeToggle,
+  } = props;
   const [query, setQuery] = useState("");
   const [idQuery, setIdQuery] = useState("");
   const [selectedStartPos, setSelectedStartPos] = useState<number | null>(null);
@@ -211,19 +218,10 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     [selectedStartPos, onHitSelect]
   );
 
-  if (!visible) return null;
-
   return (
     <div className="sequence-sidebar">
       <div className="sequence-sidebar-header">
         <span className="sequence-sidebar-title">Search</span>
-        <button
-          className="sequence-sidebar-close"
-          onClick={onClose}
-          title="Close Sidebar"
-        >
-          ✕
-        </button>
       </div>
 
       {/* ---- ID Search ---- */}
@@ -249,20 +247,37 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
 
       {idMatches.length > 0 && (
         <div className="sequence-sidebar-id-list">
-          {idMatches.map((m) => (
-            <div
-              key={m.seqIdx}
-              className={`sequence-sidebar-id-item${
-                selectedSeqIdx === m.seqIdx ? " selected" : ""
-              }`}
-              onClick={() => handleIdResultClick(m)}
-            >
-              <span className="sequence-sidebar-id-name">{m.id}</span>
-              {m.description && (
-                <span className="sequence-sidebar-id-desc">{m.description}</span>
-              )}
-            </div>
-          ))}
+          {idMatches.map((m) => {
+            const isExcluded = excludedRows.includes(m.seqIdx);
+            return (
+              <div
+                key={m.seqIdx}
+                className={`sequence-sidebar-id-item${
+                  selectedSeqIdx === m.seqIdx ? " selected" : ""
+                }${isExcluded ? " excluded-row" : ""}`}
+                onClick={() => handleIdResultClick(m)}
+              >
+                <div className="id-item-row">
+                  <span className="sequence-sidebar-id-name">{m.id}</span>
+                  {onRowExcludeToggle && (
+                    <button
+                      className={`row-exclude-btn${isExcluded ? " restore" : ""}`}
+                      title={isExcluded ? `Restore row ${m.seqIdx + 1}` : `Remove row ${m.seqIdx + 1} from exports`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRowExcludeToggle(m.seqIdx);
+                      }}
+                    >
+                      {isExcluded ? "\u21A9" : "\u2715"}
+                    </button>
+                  )}
+                </div>
+                {m.description && (
+                  <span className="sequence-sidebar-id-desc">{m.description}</span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
