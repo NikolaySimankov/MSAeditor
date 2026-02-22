@@ -517,7 +517,7 @@ export default function App(){
           <div className="settings-box">
             <form>
               <div className="settings-header">
-                <h2>{`AlignmentViewer 2.0`}</h2>
+                <h2>{`MSAEditor`}</h2>
 
                 <div className="settings-alignment-description">
                   {alignmentDescription}
@@ -525,13 +525,13 @@ export default function App(){
 
                 <a
                   className="github-link"
-                  href="https://github.com/sanderlab/AlignmentViewer2.0"
+                  href="https://github.com/NikolaySimankov/MSAeditor"
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Github Repository"
                 >
                   <img
-                    alt="Alignment Viewer 2.0 GitHub Repo"
+                    alt="MSAEditor GitHub Repo"
                     width="16"
                     height="16"
                     src={`${process.env.PUBLIC_URL}/github-mark.svg`}
