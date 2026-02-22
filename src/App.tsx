@@ -33,6 +33,10 @@ export default function App(){
     { startCol: number; endCol: number } | undefined
   >(undefined);
 
+  const [highlightRowRange, setHighlightRowRange] = useState<
+    { startRow: number; endRow: number } | undefined
+  >(undefined);
+
   const hideSettingsFn = useCallback(()=>{
     setState({
       ...state,
@@ -63,6 +67,25 @@ export default function App(){
   } = settings.currentlySelectedProperties;
 
   //const colorScheme = aaColorScheme;
+
+  const handleSequenceSelect = useCallback((seqIdx: number | null) => {
+    if (seqIdx === null) {
+      setHighlightRowRange(undefined);
+      return;
+    }
+    setHighlightRowRange({ startRow: seqIdx, endRow: seqIdx });
+    if (!alignment) return;
+    const virtId = `y_viewport_virtualization_${alignment.getUUID()}`;
+    const virtState = reduxStore.getState().virtualizations[virtId];
+    if (virtState) {
+      const midPx = (seqIdx + 0.5) * virtState.cellSizePx;
+      const targetOffset = midPx - virtState.containerSizePx / 2;
+      reduxStore.dispatch(setWorldOffset({
+        virtualizationId: virtId,
+        worldOffsetPx: Math.max(0, targetOffset),
+      }));
+    }
+  }, [alignment]);
 
   const handleMotifHitSelect = useCallback((hit: IMotifHitInfo | null) => {
     if (!hit) {
@@ -142,6 +165,7 @@ export default function App(){
             }}
             barplots={barplotsProps}
             highlightColumnRange={highlightColumnRange}
+            highlightRowRange={highlightRowRange}
           ></AlignmentViewer>
         </div>
       )
@@ -150,6 +174,7 @@ export default function App(){
     barplotsProps,
     logoType,
     highlightColumnRange,
+    highlightRowRange,
     positionsToStyle,
     residueColoring,
     logoSvgId,
@@ -450,6 +475,7 @@ export default function App(){
           visible={showSidebar}
           onClose={() => setState(prev => ({ ...prev, showSidebar: false }))}
           onHitSelect={handleMotifHitSelect}
+          onSequenceSelect={handleSequenceSelect}
         />
       )}
     </>

@@ -57,6 +57,7 @@ export type IAlignmentViewerProps = {
   alignmentType?: AminoAcidAlignmentTypeInstance;
   highlightPositionalMatches?: ISearchMatchDetails;
   highlightColumnRange?: { startCol: number; endCol: number };
+  highlightRowRange?: { startRow: number; endRow: number };
   triggerShowSearch?: React.MutableRefObject<(() => void) | undefined>;
   mainViewportVisibleChanged?: (props: {
     seqIdxStart: number,
@@ -152,6 +153,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     canvasGenerators,
     highlightPositionalMatches,
     highlightColumnRange,
+    highlightRowRange,
 
     alignment,
     aaColorScheme,
@@ -573,12 +575,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                 alignmentUUID={alignmentUUID}
                 rowHeight={residueHeight}
                 fontSize={fontSize}
-                columnWidthParams={{
-                  type: "adjustable-width",
-                  startingWidth: 150,
-                  minWidth: 60,
-                  maxWidth: 300,
-                }}
                 verticalVirtualization={{
                   virtualization: yViewportResponderVirtualization,
                   scrollbar: ScrollbarOptions.NeverOn
@@ -602,6 +598,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                 horizVirtualization={xViewportControllerVirtualization}
                 highlightPositionalMatches={highlightPositionalMatches}
                 highlightColumnRange={highlightColumnRange}
+                highlightRowRange={highlightRowRange}
                 alignmentType={alignmentType}
                 aaColorScheme={aaColorScheme}
                 positionsToStyle={positionsToStyle}

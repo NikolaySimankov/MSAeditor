@@ -15,10 +15,17 @@
 import React, { useMemo, useState, useCallback } from "react";
 import "./SequenceSidebar.scss";
 import { Alignment } from "../common/Alignment";
+import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
 
 export interface IMotifHitInfo {
   startPos: number;
   length: number;
+}
+
+export interface ISequenceIdMatch {
+  seqIdx: number;
+  id: string;
+  description?: string;
 }
 
 export interface ISequenceSidebarProps {
@@ -26,6 +33,7 @@ export interface ISequenceSidebarProps {
   visible: boolean;
   onClose: () => void;
   onHitSelect?: (hit: IMotifHitInfo | null) => void;
+  onSequenceSelect?: (seqIdx: number | null) => void;
 }
 
 interface IMotifHit {
@@ -105,16 +113,77 @@ function freqColor(f: number): string {
   return `hsl(${h}, 70%, ${l}%)`;
 }
 
+const MAX_ID_RESULTS = 100;
+
+function searchSequenceIds(
+  alignment: Alignment,
+  idQuery: string
+): ISequenceIdMatch[] {
+  const sequences = alignment.getSequences();
+  const lowerQuery = idQuery.toLowerCase();
+  const results: ISequenceIdMatch[] = [];
+
+  for (let i = 0; i < sequences.length; i++) {
+    const seq = sequences[i];
+    const id = seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ?? "";
+    const actualId = seq.annotations[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] ?? "";
+    const desc = (seq.annotations[DEFAULT_ANNOTATION_FIELDS.DESCRIPTION] as string) ?? "";
+    if (
+      id.toLowerCase().includes(lowerQuery) ||
+      actualId.toLowerCase().includes(lowerQuery)
+    ) {
+      results.push({
+        seqIdx: i,
+        id: id,
+        description: desc || undefined,
+      });
+      if (results.length >= MAX_ID_RESULTS) break;
+    }
+  }
+  return results;
+}
+
 export function SequenceSidebar(props: ISequenceSidebarProps) {
-  const { alignment, visible, onClose, onHitSelect } = props;
+  const { alignment, visible, onClose, onHitSelect, onSequenceSelect } = props;
   const [query, setQuery] = useState("");
+  const [idQuery, setIdQuery] = useState("");
   const [selectedStartPos, setSelectedStartPos] = useState<number | null>(null);
+  const [selectedSeqIdx, setSelectedSeqIdx] = useState<number | null>(null);
+
+  const idMatches = useMemo(() => {
+    const q = idQuery.trim();
+    if (q.length === 0) return [];
+    return searchSequenceIds(alignment, q);
+  }, [alignment, idQuery]);
 
   const hits = useMemo(() => {
     const q = query.trim();
     if (q.length < 2) return [];
     return searchMotif(alignment, q);
   }, [alignment, query]);
+
+  const handleIdInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setIdQuery(e.target.value);
+      setSelectedSeqIdx(null);
+      onSequenceSelect?.(null);
+    },
+    [onSequenceSelect]
+  );
+
+  const handleIdResultClick = useCallback(
+    (match: ISequenceIdMatch) => {
+      const isDeselect = selectedSeqIdx === match.seqIdx;
+      if (isDeselect) {
+        setSelectedSeqIdx(null);
+        onSequenceSelect?.(null);
+      } else {
+        setSelectedSeqIdx(match.seqIdx);
+        onSequenceSelect?.(match.seqIdx);
+      }
+    },
+    [selectedSeqIdx, onSequenceSelect]
+  );
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -147,7 +216,7 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
   return (
     <div className="sequence-sidebar">
       <div className="sequence-sidebar-header">
-        <span className="sequence-sidebar-title">Motif Search</span>
+        <span className="sequence-sidebar-title">Search</span>
         <button
           className="sequence-sidebar-close"
           onClick={onClose}
@@ -157,6 +226,48 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
         </button>
       </div>
 
+      {/* ---- ID Search ---- */}
+      <div className="sequence-sidebar-section-label">ID Search</div>
+      <div className="sequence-sidebar-search id-search">
+        <input
+          type="text"
+          placeholder="Search by sequence ID…"
+          value={idQuery}
+          onChange={handleIdInputChange}
+          spellCheck={false}
+          autoFocus
+        />
+      </div>
+
+      {idMatches.length > 0 && (
+        <div className="sequence-sidebar-info">
+          {idMatches.length >= MAX_ID_RESULTS
+            ? `Showing first ${MAX_ID_RESULTS} matches`
+            : `${idMatches.length} match${idMatches.length !== 1 ? "es" : ""}`}
+        </div>
+      )}
+
+      {idMatches.length > 0 && (
+        <div className="sequence-sidebar-id-list">
+          {idMatches.map((m) => (
+            <div
+              key={m.seqIdx}
+              className={`sequence-sidebar-id-item${
+                selectedSeqIdx === m.seqIdx ? " selected" : ""
+              }`}
+              onClick={() => handleIdResultClick(m)}
+            >
+              <span className="sequence-sidebar-id-name">{m.id}</span>
+              {m.description && (
+                <span className="sequence-sidebar-id-desc">{m.description}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ---- Motif Search ---- */}
+      <div className="sequence-sidebar-section-label">Motif Search</div>
       <div className="sequence-sidebar-search">
         <input
           type="text"
@@ -164,7 +275,6 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
           value={query}
           onChange={handleInputChange}
           spellCheck={false}
-          autoFocus
         />
         {query.trim().length > 0 && query.trim().length < 2 && (
           <div className="sequence-sidebar-hint">

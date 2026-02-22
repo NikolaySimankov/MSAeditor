@@ -54,6 +54,7 @@ export type MSABlocksAndLettersProps = {
 
   highlightPositionalMatches?: ISearchMatchDetails;
   highlightColumnRange?: { startCol: number; endCol: number };
+  highlightRowRange?: { startRow: number; endRow: number };
 
   residueHeight: number;
   residueWidth: number;
@@ -90,6 +91,7 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     aaColorScheme = AminoAcidColorSchemes.list[0],
     highlightPositionalMatches,
     highlightColumnRange,
+    highlightRowRange,
     positionsToStyle,
     residueColoring,
     sortBy,
@@ -295,12 +297,31 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           );
         })()}
 
+        {highlightRowRange && (() => {
+          const top = highlightRowRange.startRow * residueHeight - (worldShiftTopPx || 0);
+          const height = (highlightRowRange.endRow - highlightRowRange.startRow + 1) * residueHeight;
+          const left = -(worldShiftLeftPx || 0);
+          const width = sequences[0] ? sequences[0].length * residueWidth : 0;
+          return (
+            <div
+              className="av2-row-highlight-frame"
+              style={{
+                left,
+                top,
+                width,
+                height,
+              }}
+            />
+          );
+        })()}
+
       </div>
     );
   }, [
     canvasGenerator,
     highlightPositionalMatches,
     highlightColumnRange,
+    highlightRowRange,
     sequenceSet,
     alignment,
     alignmentType,
