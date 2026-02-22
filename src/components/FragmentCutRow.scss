@@ -13,8 +13,14 @@
         pointer-events: none;
     }
 
+    .fcut-bg-even {
+        fill: #1565c0;
+        /* blue */
+    }
+
     .fcut-bg-odd {
-        fill: #f3e6fb;
+        fill: #2e7d32;
+        /* green */
     }
 
     /* Placed cut line */
@@ -63,9 +69,9 @@
     }
 
     .fcut-name {
-        font-size: 10px;
+        font-size: 30px;
         font-weight: 600;
-        color: #37474f;
+        color: #ffffff;
         cursor: text;
         white-space: nowrap;
         overflow: hidden;
@@ -79,7 +85,7 @@
     }
 
     .fcut-name-input {
-        font-size: 10px;
+        font-size: 30px;
         width: 90%;
         border: 1px solid #90caf9;
         border-radius: 3px;
