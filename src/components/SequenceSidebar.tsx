@@ -12,7 +12,7 @@
  * Results are ranked by descending score and the top hits are shown with
  * the consensus sub-sequence and per-position frequency breakdown.
  */
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect } from "react";
 import "./SequenceSidebar.scss";
 import { Alignment } from "../common/Alignment";
 import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
@@ -32,10 +32,18 @@ export interface ISequenceSidebarProps {
   alignment: Alignment;
   onHitSelect?: (hit: IMotifHitInfo | null) => void;
   onSequenceSelect?: (seqIdx: number | null) => void;
+  /** Set the entire selection to multiple rows at once (for Shift+click & Select All) */
+  onSequenceMultiSelect?: (seqIdxs: number[]) => void;
+  /** Currently selected row indices (controlled by parent) */
+  selectedRows?: number[];
   /** Indices of rows that have been excluded from MSA exports */
   excludedRows?: number[];
   /** Toggle a row's excluded state */
   onRowExcludeToggle?: (seqIdx: number) => void;
+  /** Exclude multiple rows at once (for Remove All) */
+  onExcludeMultiple?: (seqIdxs: number[]) => void;
+  /** Ref that allows external code to set the motif query (e.g. from text selection) */
+  setMotifQueryRef?: React.MutableRefObject<((query: string) => void) | undefined>;
 }
 
 interface IMotifHit {
@@ -148,14 +156,30 @@ function searchSequenceIds(
 export function SequenceSidebar(props: ISequenceSidebarProps) {
   const {
     alignment,
-    onHitSelect, onSequenceSelect,
+    onHitSelect, onSequenceSelect, onSequenceMultiSelect,
+    selectedRows = [],
     excludedRows = [],
     onRowExcludeToggle,
+    onExcludeMultiple,
+    setMotifQueryRef,
   } = props;
   const [query, setQuery] = useState("");
   const [idQuery, setIdQuery] = useState("");
   const [selectedStartPos, setSelectedStartPos] = useState<number | null>(null);
-  const [selectedSeqIdx, setSelectedSeqIdx] = useState<number | null>(null);
+
+  // Track the last-clicked seqIdx for Shift+Click range selection
+  const lastClickedRef = React.useRef<number | null>(null);
+
+  // Expose a method for external code to set the motif query
+  useEffect(() => {
+    if (setMotifQueryRef) {
+      setMotifQueryRef.current = (q: string) => {
+        setQuery(q);
+        setSelectedStartPos(null);
+        onHitSelect?.(null);
+      };
+    }
+  }, [setMotifQueryRef, onHitSelect]);
 
   const idMatches = useMemo(() => {
     const q = idQuery.trim();
@@ -172,25 +196,69 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
   const handleIdInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setIdQuery(e.target.value);
-      setSelectedSeqIdx(null);
       onSequenceSelect?.(null);
     },
     [onSequenceSelect]
   );
 
   const handleIdResultClick = useCallback(
-    (match: ISequenceIdMatch) => {
-      const isDeselect = selectedSeqIdx === match.seqIdx;
+    (match: ISequenceIdMatch, e: React.MouseEvent) => {
+      if (e.shiftKey && onSequenceMultiSelect && lastClickedRef.current !== null) {
+        // Shift+Click: select range between last-clicked and this match
+        const allIdxs = idMatches.map((m) => m.seqIdx);
+        const lastPos = allIdxs.indexOf(lastClickedRef.current);
+        const curPos = allIdxs.indexOf(match.seqIdx);
+        if (lastPos !== -1 && curPos !== -1) {
+          const from = Math.min(lastPos, curPos);
+          const to = Math.max(lastPos, curPos);
+          const rangeIdxs = allIdxs.slice(from, to + 1);
+          // Merge with existing selection (union)
+          const merged = Array.from(new Set([...selectedRows, ...rangeIdxs]));
+          onSequenceMultiSelect(merged);
+        }
+        // Don't update lastClickedRef on shift-click so anchor stays
+        return;
+      }
+
+      // Normal click: toggle this single row
+      const isDeselect = selectedRows.includes(match.seqIdx);
       if (isDeselect) {
-        setSelectedSeqIdx(null);
-        onSequenceSelect?.(null);
+        if (onSequenceMultiSelect) {
+          onSequenceMultiSelect(selectedRows.filter((r) => r !== match.seqIdx));
+        } else {
+          onSequenceSelect?.(null);
+        }
       } else {
-        setSelectedSeqIdx(match.seqIdx);
+        // Replace selection with this one row
         onSequenceSelect?.(match.seqIdx);
       }
+      lastClickedRef.current = match.seqIdx;
     },
-    [selectedSeqIdx, onSequenceSelect]
+    [idMatches, selectedRows, onSequenceSelect, onSequenceMultiSelect]
   );
+
+  // Select all currently visible ID search results
+  const handleSelectAll = useCallback(() => {
+    if (!onSequenceMultiSelect || idMatches.length === 0) return;
+    const allIdxs = idMatches.map((m) => m.seqIdx);
+    const merged = Array.from(new Set([...selectedRows, ...allIdxs]));
+    onSequenceMultiSelect(merged);
+  }, [idMatches, selectedRows, onSequenceMultiSelect]);
+
+  // Exclude all currently visible ID search results from the MSA
+  const handleRemoveAll = useCallback(() => {
+    if (idMatches.length === 0) return;
+    const toExclude = idMatches.map((m) => m.seqIdx);
+    if (onExcludeMultiple) {
+      onExcludeMultiple(toExclude);
+    } else if (onRowExcludeToggle) {
+      for (const idx of toExclude) {
+        if (!excludedRows.includes(idx)) {
+          onRowExcludeToggle(idx);
+        }
+      }
+    }
+  }, [idMatches, excludedRows, onExcludeMultiple, onRowExcludeToggle]);
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -239,9 +307,31 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
 
       {idMatches.length > 0 && (
         <div className="sequence-sidebar-info">
-          {idMatches.length >= MAX_ID_RESULTS
-            ? `Showing first ${MAX_ID_RESULTS} matches`
-            : `${idMatches.length} match${idMatches.length !== 1 ? "es" : ""}`}
+          <span>
+            {idMatches.length >= MAX_ID_RESULTS
+              ? `Showing first ${MAX_ID_RESULTS} matches`
+              : `${idMatches.length} match${idMatches.length !== 1 ? "es" : ""}`}
+          </span>
+          <span className="id-search-actions">
+            {onSequenceMultiSelect && (
+              <button
+                className="id-action-btn select-all-btn"
+                title="Select all matching sequences"
+                onClick={handleSelectAll}
+              >
+                Select All
+              </button>
+            )}
+            {(onExcludeMultiple || onRowExcludeToggle) && (
+              <button
+                className="id-action-btn remove-all-btn"
+                title="Remove all matching sequences from MSA"
+                onClick={handleRemoveAll}
+              >
+                Remove All
+              </button>
+            )}
+          </span>
         </div>
       )}
 
@@ -252,10 +342,9 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
             return (
               <div
                 key={m.seqIdx}
-                className={`sequence-sidebar-id-item${
-                  selectedSeqIdx === m.seqIdx ? " selected" : ""
-                }${isExcluded ? " excluded-row" : ""}`}
-                onClick={() => handleIdResultClick(m)}
+                className={`sequence-sidebar-id-item${selectedRows.includes(m.seqIdx) ? " selected" : ""
+                  }${isExcluded ? " excluded-row" : ""}`}
+                onClick={(e) => handleIdResultClick(m, e)}
               >
                 <div className="id-item-row">
                   <span className="sequence-sidebar-id-name">{m.id}</span>

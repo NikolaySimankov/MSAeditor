@@ -23,23 +23,23 @@ import {
 } from "../common/MolecularStyles";
 import { generateUUIDv4 } from "../common/Utils";
 import { getAlignmentFontDetails } from "../common/FontUtils";
-import { 
+import {
   IPositionalBarplotProps,
-  PositionalBarplot, 
-  PreconfiguredPositionalBarplots 
+  PositionalBarplot,
+  PreconfiguredPositionalBarplots
 } from "./PositionalBarplotHook";
 import { ScrollbarOptions } from "./virtualization/VirtualizationTypes";
-import { 
-  IControllerRole, 
-  IResponderRole, 
+import {
+  IControllerRole,
+  IResponderRole,
   VirtualizationRole
 } from "./virtualization/VirtualizationTypes";
-import { 
-  AlignmentViewerLayout, 
-  IAdjustableHeight, 
-  IAdjustableWidth, 
-  IFixedHeight, 
-  IFixedWidth, 
+import {
+  AlignmentViewerLayout,
+  IAdjustableHeight,
+  IAdjustableWidth,
+  IFixedHeight,
+  IFixedWidth,
   IMetadataContentAndHeight
 } from "./layout/AlignmentViewerLayoutHook";
 import { ISearchMatchDetails, SequenceSearch } from "./search/SequenceSearchHook";
@@ -58,7 +58,7 @@ export type IAlignmentViewerProps = {
   alignmentType?: AminoAcidAlignmentTypeInstance;
   highlightPositionalMatches?: ISearchMatchDetails;
   highlightColumnRange?: { startCol: number; endCol: number };
-  highlightRowRange?: { startRow: number; endRow: number };
+  highlightRows?: number[];
   triggerShowSearch?: React.MutableRefObject<(() => void) | undefined>;
   mainViewportVisibleChanged?: (props: {
     seqIdxStart: number,
@@ -72,6 +72,17 @@ export type IAlignmentViewerProps = {
   fragmentNames?: string[];
   onCutToggle?: (afterCol: number) => void;
   onFragmentRenamed?: (fragIdx: number, newName: string) => void;
+
+  /* Row interaction on index column */
+  onRowClick?: (seqIdx: number) => void;
+  onRowShiftClick?: (seqIdx: number) => void;
+  onRowDoubleClick?: (seqIdx: number) => void;
+
+  /* Text selection in MSA → motif search */
+  onTextSelected?: (text: string) => void;
+
+  /** When true, show %Identity and ID annotation columns alongside the index. */
+  showDetailAnnotations?: boolean;
 } & Partial<Readonly<typeof defaultProps>>;
 
 
@@ -105,33 +116,33 @@ const defaultProps = {
 
   metadataSizing: {
     type: "adjustable-width",
-    startingWidth: 150,
+    startingWidth: 350,
     minWidth: 50,
-    maxWidth: 600
+    maxWidth: 800
   } as IAdjustableWidth | IFixedWidth,
 
   barplotSizing: {
     //type: "fixed-height",
     //height: 75
-    type: "adjustable-height", 
+    type: "adjustable-height",
     startingHeight: 60,
-    minHeight: 25, 
+    minHeight: 25,
     maxHeight: 200
   } as IFixedHeight | IAdjustableHeight,
 
   logoSizing: {
     //type: "fixed-height",
     //height: 150
-    type: "adjustable-height", 
+    type: "adjustable-height",
     startingHeight: 100,
-    minHeight: 50, 
+    minHeight: 50,
     maxHeight: 300
   } as IFixedHeight | IAdjustableHeight,
 
   logoOptions: {
     logoType: LogoType.LETTERS
   } as Pick<
-    ISequenceLogoProps, 
+    ISequenceLogoProps,
     "svgId" | "tooltipPlacement" | "logoType"
   >,
 
@@ -161,7 +172,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     canvasGenerators,
     highlightPositionalMatches,
     highlightColumnRange,
-    highlightRowRange,
+    highlightRows,
 
     alignment,
     aaColorScheme,
@@ -195,19 +206,24 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     fragmentNames = [] as string[],
     onCutToggle,
     onFragmentRenamed,
+    onRowClick,
+    onRowShiftClick,
+    onRowDoubleClick,
+    onTextSelected,
+    showDetailAnnotations = true,
   } = props;
-  
+
   const {
     alignmentType = alignment.getPredictedType()
   } = props;
 
   //error check sort is valid for the alignment type
   //if not, reset.
-  let {sortBy} = {
+  let { sortBy } = {
     ...defaultProps,
     ...props
   }
-  if(!SequenceSorter.list.includes(sortBy)){
+  if (!SequenceSorter.list.includes(sortBy)) {
     console.error(
       `Misconfiguration - invalid sortBy (${sortBy.description}) passed to AlignmentViewer. Setting to input sort order.`
     );
@@ -224,17 +240,17 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     ? monoFontSize.height
     : defaultFontSize.height;
   const singleLineHeight = residueHeight;
-  
-  
+
+
   //
   // search - listen for key events
   //
   const [showSearch, setShowSearch] = useState<boolean>(false);
-  const showSearchFn = useCallback(()=>{
+  const showSearchFn = useCallback(() => {
     setShowSearch(true);
   }, [])
   useEffect(() => {
-    if(triggerShowSearch){
+    if (triggerShowSearch) {
       triggerShowSearch.current = showSearchFn;
     }
   }, [showSearchFn, triggerShowSearch]);
@@ -255,7 +271,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   const [
     xViewportResponderVirtualization,
     xViewportControllerVirtualization,
-  ]: [IResponderRole, IControllerRole] = useMemo(()=>{
+  ]: [IResponderRole, IControllerRole] = useMemo(() => {
     const responder = {
       virtualizationId: `x_viewport_virtualization_${alignmentUUID}`,
       role: VirtualizationRole.Responder
@@ -273,7 +289,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   const [
     yViewportResponderVirtualization,
     yViewportControllerVirtualization,
-  ]: [IResponderRole, IControllerRole] = useMemo(()=>{
+  ]: [IResponderRole, IControllerRole] = useMemo(() => {
     const responder = {
       virtualizationId: `y_viewport_virtualization_${alignmentUUID}`,
       role: VirtualizationRole.Responder
@@ -291,46 +307,46 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   // state
   //
   const [
-    mouseHoveringHorizontalContent, 
+    mouseHoveringHorizontalContent,
     setMouseHoveringHorizontalContent
   ] = useState<boolean>(false);
   const [
-    mouseHoveringVerticalContent, 
+    mouseHoveringVerticalContent,
     setMouseHoveringVerticalContent
   ] = useState<boolean>(false);
 
 
   //hover events
-  const handleMouseHoveringHoriz = useCallback(()=>{
-    setMouseHoveringHorizontalContent(true); 
+  const handleMouseHoveringHoriz = useCallback(() => {
+    setMouseHoveringHorizontalContent(true);
   }, []);
-  const handleMouseStoppedHoveringHoriz = useCallback(()=>{
-    setMouseHoveringHorizontalContent(false); 
+  const handleMouseStoppedHoveringHoriz = useCallback(() => {
+    setMouseHoveringHorizontalContent(false);
   }, []);
-  const handleMouseHoveringVert = useCallback(()=>{
-    setMouseHoveringVerticalContent(true); 
+  const handleMouseHoveringVert = useCallback(() => {
+    setMouseHoveringVerticalContent(true);
   }, []);
-  const handleMouseStoppedHoveringVert = useCallback(()=>{
-    setMouseHoveringVerticalContent(false); 
+  const handleMouseStoppedHoveringVert = useCallback(() => {
+    setMouseHoveringVerticalContent(false);
   }, []);
 
   //
   // cache
   //
-  const sequences = useMemo(()=>{
+  const sequences = useMemo(() => {
     return alignment.getSequences(
       sortBy ? sortBy : defaultProps.sortBy
     )
-    .map((iseq) => iseq.sequence)
+      .map((iseq) => iseq.sequence)
   }, [alignment, sortBy]);
 
-  const sequenceAnnotations = useMemo(()=>{
+  const sequenceAnnotations = useMemo(() => {
     return alignment.getSequences(
       sortBy ? sortBy : defaultProps.sortBy
     )
-    .map((iseq) => iseq.annotations)
+      .map((iseq) => iseq.annotations)
   }, [alignment, sortBy]);
-  
+
 
   //
   // renders
@@ -338,20 +354,20 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
 
   //general event listeners
   const attachEventHorizListeners = useCallback((props: {
-    content: React.JSX.Element, 
+    content: React.JSX.Element,
     horizContent?: boolean,
     vertContent?: boolean,
     className?: string
-  })=>{
+  }) => {
     return (
       <div className={props.className}
-        onMouseEnter={()=>{
-          if(props.horizContent) handleMouseHoveringHoriz();
-          if(props.vertContent) handleMouseHoveringVert();
+        onMouseEnter={() => {
+          if (props.horizContent) handleMouseHoveringHoriz();
+          if (props.vertContent) handleMouseHoveringVert();
         }}
-        onMouseLeave={()=>{
-          if(props.horizContent) handleMouseStoppedHoveringHoriz();
-          if(props.vertContent) handleMouseStoppedHoveringVert();
+        onMouseLeave={() => {
+          if (props.horizContent) handleMouseStoppedHoveringHoriz();
+          if (props.vertContent) handleMouseStoppedHoveringVert();
         }}>
         {props.content}
       </div>
@@ -438,12 +454,12 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     alignment,
     attachEventHorizListeners,
     highlightPositionalMatches,
-    residueWidth, 
+    residueWidth,
     xViewportResponderVirtualization,
   ]);
 
   //positionaxis
-  const renderedPositionAxis = useMemo(()=>{
+  const renderedPositionAxis = useMemo(() => {
     return attachEventHorizListeners({
       horizContent: true,
       className: "position-box",
@@ -458,9 +474,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
       ),
     })
   }, [
-    attachEventHorizListeners, 
+    attachEventHorizListeners,
     alignment,
-    fontSize, 
+    fontSize,
     residueWidth,
     xViewportResponderVirtualization
   ]);
@@ -468,13 +484,13 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   //helper as we use this for both query and consensus
   const renderSingleSequence = useCallback((
     sequenceType: "consensus" | "query"
-  )=>{
+  ) => {
     return attachEventHorizListeners({
       horizContent: true,
       content: (
         <MSABlocksAndLetters
           canvasGenerator={
-            sequenceType === "consensus" 
+            sequenceType === "consensus"
               ? canvasGenerators.consensusApp
               : canvasGenerators.queryApp
           }
@@ -503,7 +519,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     canvasGenerators.consensusApp,
     canvasGenerators.queryApp,
     sortBy,
-    fontSize, 
+    fontSize,
     highlightPositionalMatches,
     highlightColumnRange,
     positionsToStyle,
@@ -516,7 +532,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   ]);
 
   //consensus
-  const renderedConsensusSeq: IMetadataContentAndHeight | undefined = useMemo(()=>{
+  const renderedConsensusSeq: IMetadataContentAndHeight | undefined = useMemo(() => {
     return !showConsensus ? undefined : {
       metadata: "Consensus",
       content: renderSingleSequence("consensus"),
@@ -529,7 +545,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   ]);
 
   //query
-  const renderedQuerySeq: IMetadataContentAndHeight | undefined = useMemo(()=>{
+  const renderedQuerySeq: IMetadataContentAndHeight | undefined = useMemo(() => {
     return !showQuery ? undefined : {
       metadata: "Query",
       content: renderSingleSequence("query"),
@@ -572,38 +588,160 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     onFragmentRenamed,
   ]);
 
-  const closeSearch = useCallback(()=>{
+  const closeSearch = useCallback(() => {
     setShowSearch(false);
   }, []);
 
+  // Right-click handler: when user selects text in the MSA and right-clicks,
+  // forward the cleaned selection as a motif search query.
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    if (!onTextSelected) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return;
+    const raw = sel.toString();
+    // Strip gaps, whitespace, non-alpha characters
+    const cleaned = raw.replace(/[-.\.\s\d\n\r]/g, "").replace(/[^A-Za-z]/g, "");
+    if (cleaned.length >= 2) {
+      e.preventDefault();
+      onTextSelected(cleaned);
+    }
+  }, [onTextSelected]);
+
   //dummy data
-  const spreadsheetData = useMemo(()=>{
+  const spreadsheetData = useMemo(() => {
+    // Compute %identity for each sequence using positional letter frequencies
+    // (same approach as motif search: avg freq of residue at each column)
+    const seqLen = alignment.getSequenceLength();
+    const lettersSorted = alignment.getAllUpperAlphaLettersInAlignmentSorted();
+    const plc = alignment.getPositionalLetterCounts(false, lettersSorted);
+    const posTotals: number[] = new Array(seqLen);
+    const posLetterCounts: { [letter: string]: number }[] = new Array(seqLen);
+    for (let p = 0; p < seqLen; p++) {
+      const lc = plc.get(p) ?? {};
+      posLetterCounts[p] = lc;
+      let total = 0;
+      for (const k of Object.keys(lc)) total += lc[k];
+      posTotals[p] = total;
+    }
+
+    const seqs = alignment.getSequences(sortBy);
+    const identities = seqs.map(seq => {
+      let scoreSum = 0;
+      let validCols = 0;
+      for (let p = 0; p < seqLen; p++) {
+        const letter = seq.sequence[p]?.toUpperCase();
+        if (!letter || letter === '-' || letter === '.') continue;
+        const count = posLetterCounts[p][letter] ?? 0;
+        const freq = posTotals[p] > 0 ? count / posTotals[p] : 0;
+        scoreSum += freq;
+        validCols++;
+      }
+      return validCols > 0 ? scoreSum / validCols : 0;
+    });
+
+    const handleCellClick = (rowIdx: number, e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (e.shiftKey && onRowShiftClick) {
+        onRowShiftClick(rowIdx);
+      } else {
+        onRowClick?.(rowIdx);
+      }
+    };
+
     const toreturn: IAlignmentSpreadsheetProps["columns"] = {
       "rownum": {
         key: "rownum",
-        initialColumnName: "",
+        initialColumnName: "#",
         initiallyPinned: true,
-        rawData: Array(alignment.getSequenceCount()).fill(0).map((val, idx)=>{
-          return idx+1;
+        rawData: Array(alignment.getSequenceCount()).fill(0).map((val, idx) => {
+          return idx + 1;
         }),
+        cellRenderer: (rowIdx: number, data: any) => {
+          return (
+            <span
+              style={{ cursor: "pointer" }}
+              onClick={(e) => handleCellClick(rowIdx, e)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onRowDoubleClick?.(rowIdx);
+              }}
+            >
+              {data}
+            </span>
+          );
+        },
       },
-    }
-
-    const annotationFields = alignment.getAnnotationFields();
-    const sequences = alignment.getSequences(sortBy);
-    for (const key of Object.keys(annotationFields)) {
-      if (key !== DEFAULT_ANNOTATION_FIELDS.ID) continue; // only show ID column
-      toreturn[key] = {
-        key,
-        initialColumnName: annotationFields[key].name,
-        initiallyPinned: (key === DEFAULT_ANNOTATION_FIELDS.ID),
-        rawData: Array(alignment.getSequenceCount()).fill(0).map((val, idx)=>{
-          return sequences[idx].annotations[key] ?? "";
-        }),
-      };
+      ...(showDetailAnnotations ? {
+        "identity": {
+          key: "identity",
+          initialColumnName: "%Identity",
+          initiallyPinned: true,
+          rawData: seqs.map((_, idx) => `${(identities[idx] * 100).toFixed(1)}%`),
+          cellRenderer: (rowIdx: number, data: any) => {
+            return (
+              <span
+                style={{ cursor: "pointer" }}
+                onClick={(e) => handleCellClick(rowIdx, e)}
+              >
+                {data}
+              </span>
+            );
+          },
+        },
+        "seqid": {
+          key: "seqid",
+          initialColumnName: "ID",
+          initiallyPinned: true,
+          rawData: seqs.map(seq => {
+            return seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ?? "";
+          }),
+          cellRenderer: (rowIdx: number, data: any) => {
+            return (
+              <span
+                style={{ cursor: "pointer" }}
+                onClick={(e) => handleCellClick(rowIdx, e)}
+              >
+                {data}
+              </span>
+            );
+          },
+        },
+      } : {}),
     }
 
     return toreturn;
+  }, [alignment, sortBy, showDetailAnnotations, onRowClick, onRowShiftClick, onRowDoubleClick]);
+
+  // Compute per-row tooltip strings: "ID — %Identity"
+  const rowTooltips = useMemo(() => {
+    const seqLen = alignment.getSequenceLength();
+    const lettersSorted = alignment.getAllUpperAlphaLettersInAlignmentSorted();
+    const plc = alignment.getPositionalLetterCounts(false, lettersSorted);
+    const posTotals: number[] = new Array(seqLen);
+    const posLetterCounts: { [letter: string]: number }[] = new Array(seqLen);
+    for (let p = 0; p < seqLen; p++) {
+      const lc = plc.get(p) ?? {};
+      posLetterCounts[p] = lc;
+      let total = 0;
+      for (const k of Object.keys(lc)) total += lc[k];
+      posTotals[p] = total;
+    }
+    const seqs = alignment.getSequences(sortBy);
+    return seqs.map((seq) => {
+      const id = seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ?? "";
+      let scoreSum = 0;
+      let validCols = 0;
+      for (let p = 0; p < seqLen; p++) {
+        const letter = seq.sequence[p]?.toUpperCase();
+        if (!letter || letter === '-' || letter === '.') continue;
+        const count = posLetterCounts[p][letter] ?? 0;
+        const freq = posTotals[p] > 0 ? count / posTotals[p] : 0;
+        scoreSum += freq;
+        validCols++;
+      }
+      const identity = validCols > 0 ? scoreSum / validCols : 0;
+      return `${id}\n%Identity: ${(identity * 100).toFixed(1)}%`;
+    });
   }, [alignment, sortBy]);
 
 
@@ -612,123 +750,130 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
   //
   return (
     <Provider store={reduxStore}>
-      {!alignment || disableSearch ? undefined : 
-        <div style={{display: !showSearch ? "none" : undefined}}>
-          <SequenceSearch
-            searchVisible={showSearch}
-            closePressed={closeSearch}
-            mainAlignmentQuerySequence={alignment.getQuery()}
-            sortedSequences={sequences}
-            sortedSequenceAnnotations={sequenceAnnotations}
-            alignmentType={alignmentType}
-            aaColorScheme={aaColorScheme}
-            residueColoring={residueColoring}
-            positionsToStyle={positionsToStyle}
-          />
-        </div>
-      }
-      <AlignmentViewerLayout
-        showMetadata={showAnnotations}
-        showPositionalAxis={showRuler}
-        showLogoPlot={showLogo}
-        showQuery={showQuery}
-        showConsensus={showConsensus}
-        showFragmentCutRow={showFragmentCutRow && !!onCutToggle && !!onFragmentRenamed}
-        metadataSizing={metadataSizing}
-        logoSizing={logoSizing}
-        barplotSizing={barplotSizing}
-        titleFontSize={annotationFontSize}
-
-        fragmentCutRow={renderedFragmentCutRow}
-
-        alignmentDetails={{
-          metadata: attachEventHorizListeners({
-            vertContent: true,
-            content: (
-              <AlignmentSpreadsheet
-                alignmentUUID={alignmentUUID}
-                rowHeight={residueHeight}
-                fontSize={fontSize}
-                verticalVirtualization={{
-                  virtualization: yViewportResponderVirtualization,
-                  scrollbar: ScrollbarOptions.NeverOn
-                }}
-                columns={spreadsheetData}
-              ></AlignmentSpreadsheet>
-            )
-          }),
-          content: attachEventHorizListeners({
-            horizContent: true,
-            vertContent: true,
-            content: (
-              <MSABlocksAndLetters
-                canvasGenerator={
-                  canvasGenerators.primaryViewportApp
-                }
-                sequenceSet={"alignment"}
-                alignment={alignment}
-                sortBy={sortBy}
-                vertVirtualization={yViewportControllerVirtualization}
-                horizVirtualization={xViewportControllerVirtualization}
-                highlightPositionalMatches={highlightPositionalMatches}
-                highlightColumnRange={highlightColumnRange}
-                highlightRowRange={highlightRowRange}
-                alignmentType={alignmentType}
-                aaColorScheme={aaColorScheme}
-                positionsToStyle={positionsToStyle}
-                residueColoring={residueColoring}
-                fontSize={fontSize}
-                residueHeight={residueHeight}
-                residueWidth={residueWidth}
-                verticalScrollbar={
-                  mouseHoveringVerticalContent
-                    ? ScrollbarOptions.AlwaysOnWhenOverflowed
-                    : ScrollbarOptions.OnHoverWhenOverflowed
-                }
-                horizontalScrollbar={
-                  mouseHoveringHorizontalContent
-                    ? ScrollbarOptions.AlwaysOnWhenOverflowed
-                    : ScrollbarOptions.OnHoverWhenOverflowed
-                }
-                matrixRendered={(props)=>{
-                  if (mainViewportVisibleChanged){
-                    mainViewportVisibleChanged(props)
-                  }
-                }}
-              ></MSABlocksAndLetters>
-            )
-          })
-        }}
-
-        consensus={renderedConsensusSeq}
-
-        query={renderedQuerySeq}
-
-        positionalAxis={{
-          metadata: "Position",
-          content: renderedPositionAxis,
-          heightPx: singleLineHeight
-        }}
-
-        barplots={!barplots || barplots.length < 1
-          ? []
-          : barplots.map((barplot) => {
-            return {
-              metadata: barplot.dataSeriesSet.map(
-                (series) => series.description
-              ).join(" / "),
-              content: renderBarplot(barplot),
-              contentKey: barplot.svgId
-            }
-          })
+      <div onContextMenu={handleContextMenu}>
+        {!alignment || disableSearch ? undefined :
+          <div style={{ display: !showSearch ? "none" : undefined }}>
+            <SequenceSearch
+              searchVisible={showSearch}
+              closePressed={closeSearch}
+              mainAlignmentQuerySequence={alignment.getQuery()}
+              sortedSequences={sequences}
+              sortedSequenceAnnotations={sequenceAnnotations}
+              alignmentType={alignmentType}
+              aaColorScheme={aaColorScheme}
+              residueColoring={residueColoring}
+              positionsToStyle={positionsToStyle}
+            />
+          </div>
         }
+        <AlignmentViewerLayout
+          showMetadata={showAnnotations}
+          showPositionalAxis={showRuler}
+          showLogoPlot={showLogo}
+          showQuery={showQuery}
+          showConsensus={showConsensus}
+          showFragmentCutRow={showFragmentCutRow && !!onCutToggle && !!onFragmentRenamed}
+          metadataSizing={showDetailAnnotations ? metadataSizing : {
+            type: "fixed-width",
+            width: 50,
+          }}
+          logoSizing={logoSizing}
+          barplotSizing={barplotSizing}
+          titleFontSize={annotationFontSize}
 
-        logoPlot={{
-          metadata: "Logo",
-          content: renderedSequenceLogo
-        }}
+          fragmentCutRow={renderedFragmentCutRow}
 
-      /> 
+          alignmentDetails={{
+            metadata: attachEventHorizListeners({
+              vertContent: true,
+              content: (
+                <AlignmentSpreadsheet
+                  alignmentUUID={alignmentUUID}
+                  rowHeight={residueHeight}
+                  fontSize={fontSize}
+                  verticalVirtualization={{
+                    virtualization: yViewportResponderVirtualization,
+                    scrollbar: ScrollbarOptions.NeverOn
+                  }}
+                  horizScrollbars={ScrollbarOptions.NeverOn}
+                  columns={spreadsheetData}
+                ></AlignmentSpreadsheet>
+              )
+            }),
+            content: attachEventHorizListeners({
+              horizContent: true,
+              vertContent: true,
+              content: (
+                <MSABlocksAndLetters
+                  canvasGenerator={
+                    canvasGenerators.primaryViewportApp
+                  }
+                  sequenceSet={"alignment"}
+                  alignment={alignment}
+                  sortBy={sortBy}
+                  vertVirtualization={yViewportControllerVirtualization}
+                  horizVirtualization={xViewportControllerVirtualization}
+                  highlightPositionalMatches={highlightPositionalMatches}
+                  highlightColumnRange={highlightColumnRange}
+                  highlightRows={highlightRows}
+                  rowTooltips={rowTooltips}
+                  alignmentType={alignmentType}
+                  aaColorScheme={aaColorScheme}
+                  positionsToStyle={positionsToStyle}
+                  residueColoring={residueColoring}
+                  fontSize={fontSize}
+                  residueHeight={residueHeight}
+                  residueWidth={residueWidth}
+                  verticalScrollbar={
+                    mouseHoveringVerticalContent
+                      ? ScrollbarOptions.AlwaysOnWhenOverflowed
+                      : ScrollbarOptions.OnHoverWhenOverflowed
+                  }
+                  horizontalScrollbar={
+                    mouseHoveringHorizontalContent
+                      ? ScrollbarOptions.AlwaysOnWhenOverflowed
+                      : ScrollbarOptions.OnHoverWhenOverflowed
+                  }
+                  matrixRendered={(props) => {
+                    if (mainViewportVisibleChanged) {
+                      mainViewportVisibleChanged(props)
+                    }
+                  }}
+                ></MSABlocksAndLetters>
+              )
+            })
+          }}
+
+          consensus={renderedConsensusSeq}
+
+          query={renderedQuerySeq}
+
+          positionalAxis={{
+            metadata: "Position",
+            content: renderedPositionAxis,
+            heightPx: singleLineHeight
+          }}
+
+          barplots={!barplots || barplots.length < 1
+            ? []
+            : barplots.map((barplot) => {
+              return {
+                metadata: barplot.dataSeriesSet.map(
+                  (series) => series.description
+                ).join(" / "),
+                content: renderBarplot(barplot),
+                contentKey: barplot.svgId
+              }
+            })
+          }
+
+          logoPlot={{
+            metadata: "Logo",
+            content: renderedSequenceLogo
+          }}
+
+        />
+      </div>
     </Provider>
   );
 }

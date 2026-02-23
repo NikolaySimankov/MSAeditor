@@ -1,6 +1,6 @@
 /** AlignmentViewerLayout.scss */
 
-.full-screen-resize-dragger{
+.full-screen-resize-dragger {
   position: fixed;
   top: 0;
   bottom: 0;
@@ -11,32 +11,43 @@
   z-index: 1801;
   cursor: col-resize;
 }
-.full-screen-resize-dragger.horizontal{
+
+.full-screen-resize-dragger.horizontal {
   cursor: col-resize;
 }
-.full-screen-resize-dragger.vertical{
+
+.full-screen-resize-dragger.vertical {
   cursor: row-resize;
 }
 
-.alignment-viewer-2{
+.alignment-viewer-2 {
   position: absolute;
   display: grid;
   align-items: center;
+  overflow: hidden;
 
-  .content{
+  .content {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
     bottom: 0;
+    min-width: 0;
+    overflow: hidden;
   }
-  .metadata-title{
+
+  .metadata-title {
     position: relative;
     text-align: right;
     font-weight: bold;
-    font-size: 14px; 
+    font-size: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    min-width: 0;
+    z-index: 1;
   }
-  .minimap-content{
+
+  .minimap-content {
     position: absolute;
     top: 0;
     left: 0;
@@ -46,33 +57,38 @@
 
   //resizers
   .horizontal-resizer,
-  .vertical-resizer{
+  .vertical-resizer {
     background-color: #f2f2f2;
   }
-  .horizontal-resizer{
+
+  .horizontal-resizer {
     cursor: ew-resize;
   }
-  .vertical-resizer{
+
+  .vertical-resizer {
     cursor: ns-resize;
   }
+
   .horizontal-resizer.hovered,
-  .vertical-resizer.hovered{
+  .vertical-resizer.hovered {
     background-color: #0099ff;
     border-left-color: #0099ff;
     border-right-color: #0099ff;
     opacity: 0.2;
   }
+
   .horizontal-resizer.resizing,
-  .vertical-resizer.resizing{
+  .vertical-resizer.resizing {
     background-color: #0099ff;
     border-left-color: #0099ff;
     border-right-color: #0099ff;
   }
 
-  .horizontal-resizer{
+  .horizontal-resizer {
     height: 100%;
   }
-  .vertical-resizer{
+
+  .vertical-resizer {
     width: 100%;
     height: 100%;
   }

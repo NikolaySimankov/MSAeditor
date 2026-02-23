@@ -189,6 +189,50 @@
     font-size: 11px;
     border-bottom: 1px solid #f0f0f0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.id-search-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.id-action-btn {
+    background: none;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    font-size: 10px;
+    padding: 2px 6px;
+    cursor: pointer;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    white-space: nowrap;
+    line-height: 1.2;
+
+    &:hover {
+        background: #f0f0f0;
+    }
+
+    &.select-all-btn {
+        color: #2196f3;
+        border-color: #90caf9;
+
+        &:hover {
+            background: #e3f2fd;
+        }
+    }
+
+    &.remove-all-btn {
+        color: #e53935;
+        border-color: #ef9a9a;
+
+        &:hover {
+            background: #ffebee;
+        }
+    }
 }
 
 .sequence-sidebar-list {

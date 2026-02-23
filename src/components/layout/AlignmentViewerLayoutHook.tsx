@@ -3,35 +3,35 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useResizeGrid } from "./ResizeGridHook";
 import { IBounds, ReactResizeSensor } from "../ResizeSensorHook";
 
-export interface IMetadataAndContent{
+export interface IMetadataAndContent {
   metadata: string | React.JSX.Element;
   content: React.JSX.Element;
 }
 
-export interface IMetadataContentAndHeight extends IMetadataAndContent{
+export interface IMetadataContentAndHeight extends IMetadataAndContent {
   heightPx: number;
 }
 
-export interface IMetadataContentAndKey extends IMetadataAndContent{
+export interface IMetadataContentAndKey extends IMetadataAndContent {
   contentKey: string;
 }
 
-export interface IFixedWidth{
+export interface IFixedWidth {
   type: "fixed-width";
   width: number;
 }
-export interface IAdjustableWidth{
+export interface IAdjustableWidth {
   type: "adjustable-width";
   startingWidth: number;
   minWidth: number;
   maxWidth: number;
 }
 
-export interface IFixedHeight{
+export interface IFixedHeight {
   type: "fixed-height";
   height: number;
 }
-export interface IAdjustableHeight{
+export interface IAdjustableHeight {
   type: "adjustable-height";
   startingHeight: number;
   minHeight: number;
@@ -73,23 +73,23 @@ const defaultProps = {
   //element sizing
   resizeBarSizePx: 4, //width of resize bar (or height if we implement later)
   metadataSizing: {
-    type: "adjustable-width", 
+    type: "adjustable-width",
     startingWidth: 100,
-    minWidth: 100, 
+    minWidth: 100,
     maxWidth: 300
   } as IFixedWidth | IAdjustableWidth,
 
   barplotSizing: {
-    type: "adjustable-height", 
+    type: "adjustable-height",
     startingHeight: 60,
-    minHeight: 25, 
+    minHeight: 25,
     maxHeight: 200
   } as IFixedHeight | IAdjustableHeight,
 
   logoSizing: {
-    type: "adjustable-height", 
+    type: "adjustable-height",
     startingHeight: 100,
-    minHeight: 50, 
+    minHeight: 50,
     maxHeight: 300
   } as IFixedHeight | IAdjustableHeight,
 }
@@ -139,36 +139,42 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     ...props
   };
 
-  const metadataStartingWidth = !showMetadata 
+  const metadataStartingWidth = !showMetadata
     ? 100 //won't be shown though so doesn't matter what is here
     : metadataSizing.type === "fixed-width"
       ? metadataSizing.width
       : metadataSizing.startingWidth;
 
-  const barplotStartingHeight = barplotSizing.type === "fixed-height" 
+  const barplotStartingHeight = barplotSizing.type === "fixed-height"
     ? barplotSizing.height
     : barplotSizing.startingHeight;
 
-  const logoStartingHeight = logoSizing.type === "fixed-height" 
+  const logoStartingHeight = logoSizing.type === "fixed-height"
     ? logoSizing.height
     : logoSizing.startingHeight;
-  
+
   //state and ref
   const [currentGridDimensions, setCurrentGridDimensions] = useState<IBounds>();
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [metadataWidth, setMetadataWidth] = useState<number>(metadataStartingWidth);
+
+  // Sync metadataWidth when the prop-driven starting width changes
+  useEffect(() => {
+    setMetadataWidth(metadataStartingWidth);
+  }, [metadataStartingWidth]);
+
   const [logoHeight, setLogoHeight] = useState<number>(logoStartingHeight);
   const [barplotHeights, setBarplotHeights] = useState(
-    barplots.reduce((acc, bp)=>{
+    barplots.reduce((acc, bp) => {
       acc[bp.contentKey] = barplotStartingHeight;
       return acc;
-    }, {} as {[contentKey: string]: number})
+    }, {} as { [contentKey: string]: number })
   );
 
-  useEffect(()=>{
+  useEffect(() => {
     barplots.forEach(bp => {
-      if(!barplotHeights[bp.contentKey]){
+      if (!barplotHeights[bp.contentKey]) {
         barplotHeights[bp.contentKey] = barplotStartingHeight;
       }
     })
@@ -177,7 +183,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //
   // calculate current sizing for dragging
   //
-  const resizeSensor = useCallback((bounds: IBounds)=>{
+  const resizeSensor = useCallback((bounds: IBounds) => {
     setCurrentGridDimensions(bounds);
   }, []);
 
@@ -193,7 +199,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     forceHide?: boolean;
     metadataClassname?: string;
     contentClassname?: string;
-  })=>{
+  }) => {
     const {
       key,
       metadataAndContent,
@@ -204,12 +210,12 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
       contentClassname = "content"
     } = props;
 
-    return !metadataAndContent 
-      ? undefined 
+    return !metadataAndContent
+      ? undefined
       : (//empty tag doesn't support key, so need to use fragment
         <React.Fragment key={key}>
-          <div 
-            className={metadataClassname} 
+          <div
+            className={metadataClassname}
             style={{
               gridArea: metadataGridArea,
               fontSize: titleFontSize,
@@ -219,7 +225,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
               ? `${metadataAndContent.metadata}:`
               : metadataAndContent.metadata}
           </div>
-          <div 
+          <div
             className={contentClassname}
             style={{
               gridArea: contentGridArea,
@@ -238,10 +244,10 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //BARPLOT Resizing
   //
 
-  const barplotsResized = useCallback((newBarClientY: number, barplotKey: string)=>{
-    if(barplotSizing.type==="fixed-height" || !rootRef.current) return;
+  const barplotsResized = useCallback((newBarClientY: number, barplotKey: string) => {
+    if (barplotSizing.type === "fixed-height" || !rootRef.current) return;
     const barplotElems = rootRef.current.getElementsByClassName(`${barplotKey}`);
-    if(barplotElems.length !== 1){
+    if (barplotElems.length !== 1) {
       console.error(`Internal error: unable to find class "${barplotKey}" during resize.`);
       return;
     }
@@ -250,8 +256,8 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
 
     //relate metadata width to offset of resizer
     const newProposedHeight = (
-      newBarClientY - 
-      (resizeBarSizePx/2) -             //center of resize element
+      newBarClientY -
+      (resizeBarSizePx / 2) -             //center of resize element
       gapBetweenColumnsAndRowsPx -
       barplotBounds.y
     );
@@ -266,18 +272,18 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
       [barplotKey]: newFinalHeight
     });
   }, [
-    barplotHeights, 
+    barplotHeights,
     barplotSizing,
     gapBetweenColumnsAndRowsPx,
     resizeBarSizePx
   ]);
 
-  const barplotAreaNames = useMemo(()=>{
+  const barplotAreaNames = useMemo(() => {
     return {
-      gridAreas: barplots.map((bp)=>{
+      gridAreas: barplots.map((bp) => {
         return `barplot-${bp.contentKey}-resizer`;
       }),
-      keys: barplots.map((bp)=>{
+      keys: barplots.map((bp) => {
         return bp.contentKey;
       }),
     }
@@ -293,10 +299,10 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //
   //LOGO Resizing
   //
-  const logoResized = useCallback((newBarClientY: number)=>{
-    if(logoSizing.type==="fixed-height" || !rootRef.current) return;
+  const logoResized = useCallback((newBarClientY: number) => {
+    if (logoSizing.type === "fixed-height" || !rootRef.current) return;
     const logoElems = rootRef.current.getElementsByClassName("logoplot");
-    if(logoElems.length !== 1){
+    if (logoElems.length !== 1) {
       console.error(`Internal error: unable to find class "logoplot" during resize.`);
       return;
     }
@@ -304,8 +310,8 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
 
     //relate metadata width to offset of resizer
     const newProposedHeight = (
-      newBarClientY - 
-      (resizeBarSizePx/2) -          //center of resize element
+      newBarClientY -
+      (resizeBarSizePx / 2) -          //center of resize element
       gapBetweenColumnsAndRowsPx -
       logoBounds.y
     );
@@ -333,13 +339,13 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //
   //METADATA Resizing
   //
-  const metadataBarResized = useCallback((newBarClientX: number)=>{
-    if(metadataSizing.type==="fixed-width" || !currentGridDimensions) return; //shouldn't happen
+  const metadataBarResized = useCallback((newBarClientX: number) => {
+    if (metadataSizing.type === "fixed-width" || !currentGridDimensions) return; //shouldn't happen
 
     //relate metadata width to offset of resizer
     const newProposedWidth = (
-      newBarClientX - 
-      (resizeBarSizePx/2) -             //center of resize element
+      newBarClientX -
+      (resizeBarSizePx / 2) -             //center of resize element
       gapBetweenColumnsAndRowsPx -      //extra gap size between resizer and metadata
       currentGridDimensions.getLiveLeft() -     //actual offset of grid
       gapViewportLeftPx                 //gap between edge of browser and entire grid
@@ -371,65 +377,65 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //
   //get the grid template areas string
   //
-  const gridTemplateAreas = useMemo(()=>{
+  const gridTemplateAreas = useMemo(() => {
     const accountForMetadata = (
       metadataColArea: string, contentColArea: string, resizeableHeight?: boolean
     ) => {
       const metadataText = !showMetadata
         ? ""
-        : metadataSizing.type==="adjustable-width"
+        : metadataSizing.type === "adjustable-width"
           ? `${metadataColArea} metadata-resizer`
           : metadataColArea;
 
-      return (`"${metadataText} ${contentColArea}"`) + 
-        (!resizeableHeight 
-          ? "" 
+      return (`"${metadataText} ${contentColArea}"`) +
+        (!resizeableHeight
+          ? ""
           : `\n"${metadataText.replaceAll(
-                  metadataColArea, 
-                  metadataColArea+"-resizer"
-            )} ${contentColArea}-resizer"`);
+            metadataColArea,
+            metadataColArea + "-resizer"
+          )} ${contentColArea}-resizer"`);
     };
 
     return [
       ...barplots.map((bp) => {
         return accountForMetadata(
-          `barplot-${bp.contentKey}-metadata`, 
-          `barplot-${bp.contentKey}`, 
-          barplotSizing.type==="adjustable-height"
+          `barplot-${bp.contentKey}-metadata`,
+          `barplot-${bp.contentKey}`,
+          barplotSizing.type === "adjustable-height"
         );
       }),
 
-      ...!showLogoPlot 
-        ? [] 
+      ...!showLogoPlot
+        ? []
         : [accountForMetadata(
-            "logo-metadata", 
-            "logo", 
-            logoSizing.type==="adjustable-height"
-          )],
+          "logo-metadata",
+          "logo",
+          logoSizing.type === "adjustable-height"
+        )],
 
-      ...!showConsensus 
+      ...!showConsensus
         ? []
         : [accountForMetadata("consensus-metadata", "consensus")],
 
-      ...!showQuery 
+      ...!showQuery
         ? []
         : [accountForMetadata("query-metadata", "query")],
 
-      ...!showFragmentCutRow 
+      ...!showFragmentCutRow
         ? []
         : [accountForMetadata("fragment-cut-metadata", "fragment-cut")],
 
-      ...!showPositionalAxis 
+      ...!showPositionalAxis
         ? []
         : [accountForMetadata("position-axis-metadata", "position-axis")],
-      
+
       accountForMetadata("ids-and-annotations", "main-viewport"),
     ].join("\n");
   }, [
     logoSizing.type,
     barplotSizing.type,
     metadataSizing.type,
-    showMetadata, 
+    showMetadata,
     barplots,
     showConsensus,
     showLogoPlot,
@@ -438,10 +444,10 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
     showFragmentCutRow,
   ]);
 
-  const gridTemplateColumns = useMemo(()=>{
+  const gridTemplateColumns = useMemo(() => {
     const metadataText = !showMetadata
       ? ""
-      : metadataSizing.type==="adjustable-width"
+      : metadataSizing.type === "adjustable-width"
         ? `${metadataWidth}px ${resizeBarSizePx}px`
         : `${metadataWidth}px`; //fixed
 
@@ -450,7 +456,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   }, [
     resizeBarSizePx,
     metadataSizing.type,
-    showMetadata, 
+    showMetadata,
     metadataWidth
   ]);
 
@@ -459,9 +465,9 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
   //
   return (
     <>
-      { !showMetadata ? undefined : metadataResizer.draggerFullScreenElement }
-      { !showLogoPlot ? undefined : logoResizer.draggerFullScreenElement }
-      { barplotResizers.draggerFullScreenElement }
+      {!showMetadata ? undefined : metadataResizer.draggerFullScreenElement}
+      {!showLogoPlot ? undefined : logoResizer.draggerFullScreenElement}
+      {barplotResizers.draggerFullScreenElement}
 
       <ReactResizeSensor onSizeChanged={resizeSensor} logId="alignment-viewer-layout">
         <div className="alignment-viewer-2" ref={rootRef} style={{
@@ -473,12 +479,12 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
           gridTemplateColumns: gridTemplateColumns,
           gridTemplateRows: `
             ${barplots.map((bp) => {
-              const toreturn = [`${barplotHeights[bp.contentKey]}px`];
-              if(barplotSizing.type === "adjustable-height"){
-                toreturn.push(`${resizeBarSizePx}px`);
-              }
-              return toreturn.join("\n");
-            }).join("\n")}
+            const toreturn = [`${barplotHeights[bp.contentKey]}px`];
+            if (barplotSizing.type === "adjustable-height") {
+              toreturn.push(`${resizeBarSizePx}px`);
+            }
+            return toreturn.join("\n");
+          }).join("\n")}
             ${showLogoPlot && logoPlot ? `${logoHeight}px` : ""} 
             ${showLogoPlot && logoPlot && logoSizing.type === "adjustable-height" ? `${resizeBarSizePx}px` : ""}
             ${showConsensus && consensus ? `${consensus.heightPx}px` : ""} 
@@ -490,7 +496,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
           gridTemplateAreas: gridTemplateAreas
         }}>
 
-          { 
+          {
             //
             //primary area
             //
@@ -588,7 +594,7 @@ export function AlignmentViewerLayout(props: IAlignmentViewerLayoutProps) {
           {
             // metadata 
             !showMetadata || metadataSizing.type !== "adjustable-width"
-              ? undefined 
+              ? undefined
               : (
                 metadataResizer.resizeSeparators["metadata-resizer"]
               )

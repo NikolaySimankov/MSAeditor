@@ -10,20 +10,20 @@ import {
   PositionsToStyleInstance,
   ResidueColoringInstance,
 } from "../../common/MolecularStyles";
-import { 
-  VirtualizedHorizontalViewer, 
-  VirtualizedMatrixViewer, 
-  VirtualizedVerticalViewer 
+import {
+  VirtualizedHorizontalViewer,
+  VirtualizedMatrixViewer,
+  VirtualizedVerticalViewer
 } from "../virtualization/VirtualizedMatrixViewerHook";
-import { 
-  IControllerRole, 
-  IResponderRole, 
-  IVirtualizeParamBasics, 
-  IVirtualizeParams, 
-  IVirtualizedMatrixContent, 
-  ScrollbarOptions, 
-  VirtualizationRole, 
-  VirtualizationStrategy 
+import {
+  IControllerRole,
+  IResponderRole,
+  IVirtualizeParamBasics,
+  IVirtualizeParams,
+  IVirtualizedMatrixContent,
+  ScrollbarOptions,
+  VirtualizationRole,
+  VirtualizationStrategy
 } from "../virtualization/VirtualizationTypes";
 import { generateUUIDv4, startEndIdxToArray } from "../../common/Utils";
 import { Alignment } from "../../common/Alignment";
@@ -31,18 +31,18 @@ import { ISearchMatchDetails } from "../search/SequenceSearchHook";
 import { SequenceSorterInstance } from "../../common/AlignmentSorter";
 import { MSABlocks } from "./MSABlocks";
 import { MSALetters } from "./MSALetters";
-import { 
-  IExposedPairedWebglFunctions, 
+import {
+  IExposedPairedWebglFunctions,
   IExposedStandaloneWebglFunctions,
   IExposedCanvasFunctions,
- } from "./MSABlockGenerator";
+} from "./MSABlockGenerator";
 
 
 export type MSABlocksAndLettersProps = {
   canvasGenerator: IExposedStandaloneWebglFunctions |
-                   IExposedPairedWebglFunctions |
-                   IExposedCanvasFunctions; //acquire from MSABlockGenerator.ts
-  
+  IExposedPairedWebglFunctions |
+  IExposedCanvasFunctions; //acquire from MSABlockGenerator.ts
+
   sequenceSet: "query" | "consensus" | "alignment";
 
   alignment: Alignment;
@@ -54,7 +54,10 @@ export type MSABlocksAndLettersProps = {
 
   highlightPositionalMatches?: ISearchMatchDetails;
   highlightColumnRange?: { startCol: number; endCol: number };
-  highlightRowRange?: { startRow: number; endRow: number };
+  highlightRows?: number[];
+
+  /** Per-row tooltip text (indexed by sequence row index). Shown on hover over the whole row. */
+  rowTooltips?: string[];
 
   residueHeight: number;
   residueWidth: number;
@@ -65,9 +68,9 @@ export type MSABlocksAndLettersProps = {
 
   //inform parent of viewport renders
   matrixRendered?: (visibleInViewport: {
-    seqIdxStart: number, 
+    seqIdxStart: number,
     seqIdxEnd: number,
-    posIdxStart: number, 
+    posIdxStart: number,
     posIdxEnd: number
   }) => void;
 
@@ -91,11 +94,12 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     aaColorScheme = AminoAcidColorSchemes.list[0],
     highlightPositionalMatches,
     highlightColumnRange,
-    highlightRowRange,
+    highlightRows,
+    rowTooltips,
     positionsToStyle,
     residueColoring,
     sortBy,
-    
+
     residueHeight,
     residueWidth,
     fontSize,
@@ -109,17 +113,17 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
   //user can either supply a virtualization, set it to be automatically created, or turn it off
   //completely. Initialize here based on user request.
   const containerId = useState<string>(generateUUIDv4());
-  const horizVirtualization = useMemo(()=>{
+  const horizVirtualization = useMemo(() => {
     return props.horizVirtualization === "None"
       ? undefined
       : props.horizVirtualization === "Automatic"
         ? {
-            virtualizationId: 
-              `x_auto_generated_alignmentdetails_virtualization_${alignment.getUUID()}_${containerId}`,
-            role: VirtualizationRole.Controller,
-            cellCount: alignment.getSequenceLength(),
-            cellSizePx: residueWidth,
-          } as IControllerRole
+          virtualizationId:
+            `x_auto_generated_alignmentdetails_virtualization_${alignment.getUUID()}_${containerId}`,
+          role: VirtualizationRole.Controller,
+          cellCount: alignment.getSequenceLength(),
+          cellSizePx: residueWidth,
+        } as IControllerRole
         : props.horizVirtualization;
   }, [
     alignment,
@@ -128,17 +132,17 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     residueWidth,
   ]);
 
-  const vertVirtualization = useMemo(()=>{
+  const vertVirtualization = useMemo(() => {
     return props.vertVirtualization === "None"
       ? undefined
       : props.vertVirtualization === "Automatic"
         ? {
-            virtualizationId: 
-              `y_auto_generated_alignmentdetails_virtualization_${alignment.getUUID()}_${containerId}`,
-            role: VirtualizationRole.Controller,
-            cellCount: alignment.getSequenceCount(),
-            cellSizePx: residueHeight
-          } as IControllerRole
+          virtualizationId:
+            `y_auto_generated_alignmentdetails_virtualization_${alignment.getUUID()}_${containerId}`,
+          role: VirtualizationRole.Controller,
+          cellCount: alignment.getSequenceCount(),
+          cellSizePx: residueHeight
+        } as IControllerRole
         : props.vertVirtualization;
   }, [
     alignment,
@@ -154,12 +158,12 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     sequencesToSlice: string[],
     firstRowIdx: number, lastRowIdx: number,
     firstColIdx: number, lastColIdx: number
-  )=>{
+  ) => {
     const toReturn: string[] = [];
-    for(let seqIdx = firstRowIdx; seqIdx <= lastRowIdx; seqIdx++){
+    for (let seqIdx = firstRowIdx; seqIdx <= lastRowIdx; seqIdx++) {
       const seq = sequencesToSlice[seqIdx];
       const slicedSeq = [];
-      for(let posIdx = firstColIdx; posIdx <= lastColIdx; posIdx++){
+      for (let posIdx = firstColIdx; posIdx <= lastColIdx; posIdx++) {
         slicedSeq.push(seq[posIdx]);
       }
       toReturn.push(slicedSeq.join(""));
@@ -170,14 +174,14 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
   /**
    * Handle canvas updates
    */
-  const sequences = useMemo(()=>{
+  const sequences = useMemo(() => {
     //NOTE - any additional changes to sequences (like sorting) must be propogated 
     //as keys for MSAblocks 
     return sequenceSet === "alignment"
-      ? alignment.getSequences(sortBy).map(s=>s.sequence)
-        : sequenceSet === "consensus"
-          ? [alignment.getConsensus().sequence]
-          : [alignment.getQuery().sequence];
+      ? alignment.getSequences(sortBy).map(s => s.sequence)
+      : sequenceSet === "consensus"
+        ? [alignment.getConsensus().sequence]
+        : [alignment.getQuery().sequence];
   }, [
     alignment,
     sequenceSet,
@@ -205,8 +209,8 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     lastRowIdxToRender = lastRowIdxToRender ? lastRowIdxToRender : 0;
     renderShiftTopPx = renderShiftTopPx ? renderShiftTopPx : 0;
 
-    if(matrixRendered){
-      setTimeout(()=>{ //unclear why this is needed, but prevents a startup error
+    if (matrixRendered) {
+      setTimeout(() => { //unclear why this is needed, but prevents a startup error
         matrixRendered({
           seqIdxStart: firstRowIdxToRender,
           seqIdxEnd: lastRowIdxToRender,
@@ -219,8 +223,8 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     //issue with loading new alignment (a second alignment): virutalizedmatrix can end up 
     //not loading the redux store after calling getContent 
     const seqsSliced = sliceSequences(
-      sequences, 
-      firstRowIdxToRender, lastRowIdxToRender, 
+      sequences,
+      firstRowIdxToRender, lastRowIdxToRender,
       firstColIdxToRender, lastColIdxToRender
     );
     const querySliced = sliceSequences(
@@ -245,9 +249,9 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           sequences={sequences}
           querySequence={alignment.getQuery().sequence}
           consensusSequence={alignment.getConsensus().sequence}
-          
+
           sortByKey={sortBy.key}
-          
+
           alignmentType={alignmentType}
           aaColorScheme={aaColorScheme}
           residueColoring={residueColoring}
@@ -261,7 +265,7 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           positionX={worldShiftLeftPx ? -worldShiftLeftPx : 0}
           positionY={worldShiftTopPx ? -worldShiftTopPx : 0}
         />
-        
+
         <MSALetters
           allCharactersInAlignment={alignment.getAllRepresentedCharacters()}
           sequencesInViewport={fullSequencesInViewport}
@@ -277,6 +281,8 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           verticalOffset={renderShiftTopPx}
           horizontalOffset={renderShiftLeftPx}
           horizontalWorldOffset={worldShiftLeftPx}
+          rowTooltips={rowTooltips}
+          firstRowIdx={firstRowIdxToRender}
         ></MSALetters>
 
         {highlightColumnRange && (() => {
@@ -297,23 +303,43 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
           );
         })()}
 
-        {highlightRowRange && (() => {
-          const top = highlightRowRange.startRow * residueHeight - (worldShiftTopPx || 0);
-          const height = (highlightRowRange.endRow - highlightRowRange.startRow + 1) * residueHeight;
+        {highlightRows && highlightRows.length > 0 && (() => {
+          // Group contiguous rows into ranges for efficient rendering
+          const sorted = [...highlightRows].sort((a, b) => a - b);
+          const ranges: { start: number; end: number }[] = [];
+          let rangeStart = sorted[0];
+          let rangeEnd = sorted[0];
+          for (let i = 1; i < sorted.length; i++) {
+            if (sorted[i] === rangeEnd + 1) {
+              rangeEnd = sorted[i];
+            } else {
+              ranges.push({ start: rangeStart, end: rangeEnd });
+              rangeStart = sorted[i];
+              rangeEnd = sorted[i];
+            }
+          }
+          ranges.push({ start: rangeStart, end: rangeEnd });
           const left = -(worldShiftLeftPx || 0);
           const width = sequences[0] ? sequences[0].length * residueWidth : 0;
-          return (
-            <div
-              className="av2-row-highlight-frame"
-              style={{
-                left,
-                top,
-                width,
-                height,
-              }}
-            />
-          );
+          return ranges.map((range) => {
+            const top = range.start * residueHeight - (worldShiftTopPx || 0);
+            const height = (range.end - range.start + 1) * residueHeight;
+            return (
+              <div
+                key={`row-hl-${range.start}-${range.end}`}
+                className="av2-row-highlight-frame"
+                style={{
+                  left,
+                  top,
+                  width,
+                  height,
+                }}
+              />
+            );
+          });
         })()}
+
+
 
       </div>
     );
@@ -321,7 +347,8 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     canvasGenerator,
     highlightPositionalMatches,
     highlightColumnRange,
-    highlightRowRange,
+    highlightRows,
+    rowTooltips,
     sequenceSet,
     alignment,
     alignmentType,
@@ -337,7 +364,7 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
     sliceSequences
   ]);
 
-  const horizontalParams: IVirtualizeParams | undefined = useMemo(()=>{
+  const horizontalParams: IVirtualizeParams | undefined = useMemo(() => {
     return !horizVirtualization ? undefined : {
       ...horizVirtualization,
       virtualizationStrategy: VirtualizationStrategy.Manual,
@@ -345,12 +372,12 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
       hoverTracker: horizontalHoverTracker
     };
   }, [
-    horizVirtualization, 
+    horizVirtualization,
     horizontalScrollbar,
     horizontalHoverTracker
   ]);
 
-  const verticalParams: IVirtualizeParams | undefined = useMemo(()=>{
+  const verticalParams: IVirtualizeParams | undefined = useMemo(() => {
     return !vertVirtualization ? undefined : {
       ...vertVirtualization,
       virtualizationStrategy: VirtualizationStrategy.Manual,
@@ -358,7 +385,7 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
       hoverTracker: verticalHoverTracker
     };
   }, [
-    vertVirtualization, 
+    vertVirtualization,
     verticalScrollbar,
     verticalHoverTracker
   ]);
@@ -375,21 +402,21 @@ export function MSABlocksAndLetters(props: MSABlocksAndLettersProps) {
   return (
     horizVirtualization && vertVirtualization
       ? <VirtualizedMatrixViewer
-          horizontalParams={horizontalParams!}
-          verticalParams={verticalParams!}
-          getMatrixContent={renderMatrixContent}
-        ></VirtualizedMatrixViewer>
+        horizontalParams={horizontalParams!}
+        verticalParams={verticalParams!}
+        getMatrixContent={renderMatrixContent}
+      ></VirtualizedMatrixViewer>
       : horizVirtualization && !vertVirtualization
         ? <VirtualizedHorizontalViewer
-            horizontalParams={horizontalParams!}
-            getContentForColumns={renderMatrixContent}
-          ></VirtualizedHorizontalViewer>
+          horizontalParams={horizontalParams!}
+          getContentForColumns={renderMatrixContent}
+        ></VirtualizedHorizontalViewer>
         : !horizVirtualization && vertVirtualization
           ? <VirtualizedVerticalViewer
-              verticalParams={verticalParams!}
-              getContentForRows={renderMatrixContent}
-            ></VirtualizedVerticalViewer>
+            verticalParams={verticalParams!}
+            getContentForRows={renderMatrixContent}
+          ></VirtualizedVerticalViewer>
           : <div>initializing...</div> //TODO: create a getInitializationContent function
-    
+
   );
 }

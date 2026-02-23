@@ -36,6 +36,11 @@ export function MSALetters(props: {
   verticalOffset?: number;
   horizontalOffset?: number;
   horizontalWorldOffset?: number;
+
+  /** Per-row tooltip text (indexed by absolute row index). */
+  rowTooltips?: string[];
+  /** The absolute row index of the first row in sequencesInViewport. */
+  firstRowIdx?: number;
 }) {
   const {
     allCharactersInAlignment,
@@ -53,7 +58,9 @@ export function MSALetters(props: {
     lineHeight,
     verticalOffset,
     horizontalOffset,
-    horizontalWorldOffset
+    horizontalWorldOffset,
+    rowTooltips,
+    firstRowIdx = 0,
   } = props;
 
   //each sequence style will be rendered as a single separate div.
@@ -68,7 +75,7 @@ export function MSALetters(props: {
   //  }
   //with each letter color as key and each value is an array of
   //with each entry 
-  const letterColorToLocations = useMemo(()=>{
+  const letterColorToLocations = useMemo(() => {
     const msaColors = Alignment.getPositionalLetterColors({
       allPossibleChars: allCharactersInAlignment,
       sequences: slicedSequences,
@@ -81,28 +88,29 @@ export function MSALetters(props: {
     });
 
     const toReturn = {} as {
-      [letterColor: string]: { 
-        [seqIdx: number]: number[] 
-    }};
+      [letterColor: string]: {
+        [seqIdx: number]: number[]
+      }
+    };
 
-    for(
+    for (
       let seqIdx = 0, lenSeqs = slicedSequences.length;
       seqIdx < lenSeqs;
       seqIdx++
-    ){
+    ) {
       const seq = slicedSequences[seqIdx];
-      for(      
+      for (
         let posIdx = 0, numPos = seq.length;
         posIdx < numPos;
         posIdx++
-      ){
+      ) {
         const letter = seq[posIdx];
-        if(!msaColors[posIdx]) continue;
+        if (!msaColors[posIdx]) continue;
         const letterColorAtPos = msaColors[posIdx][letter];
-        if(!toReturn[letterColorAtPos.letterColor.hexString]){
+        if (!toReturn[letterColorAtPos.letterColor.hexString]) {
           toReturn[letterColorAtPos.letterColor.hexString] = {};
         }
-        if(!toReturn[letterColorAtPos.letterColor.hexString][seqIdx]){
+        if (!toReturn[letterColorAtPos.letterColor.hexString][seqIdx]) {
           toReturn[letterColorAtPos.letterColor.hexString][seqIdx] = [];
         }
         toReturn[letterColorAtPos.letterColor.hexString][seqIdx].push(posIdx)
@@ -113,17 +121,17 @@ export function MSALetters(props: {
     allCharactersInAlignment,
     slicedSequences, //changes too frequently. what is that about?
     alignmentType,
-    aaColorScheme, 
+    aaColorScheme,
     positionsToStyle,
     residueColoring,
-    consensusSequence, 
+    consensusSequence,
     querySequence
   ]);
-  
+
   //Array of JSX elements - one for each letter color. Each contains
   //a character for every position in the rendered sequences, (each
   //position will be blank for all except one of the elemnets)
-  const individualColors = useMemo(()=>{
+  const individualColors = useMemo(() => {
     return Object.entries(letterColorToLocations).map(
       ([color, locations]) => {
         const colorStrings = slicedSequences.map((seqStr, seqIdx) => {
@@ -157,7 +165,7 @@ export function MSALetters(props: {
       }
     );
   }, [
-    letterColorToLocations, 
+    letterColorToLocations,
     slicedSequences
   ]);
 
@@ -173,9 +181,9 @@ export function MSALetters(props: {
       >
         <div
           className="letters-viewport"
-          style={{ 
-            fontSize: fontSize, 
-            lineHeight: lineHeight + "px" 
+          style={{
+            fontSize: fontSize,
+            lineHeight: lineHeight + "px"
           }}
         >
           {
@@ -189,22 +197,23 @@ export function MSALetters(props: {
         // add a hidden interaction element that contains all the displayed sequences
         // so users can copy paste
       }
-      <div 
-        className={"hidden-residues-for-copy-paste"} 
-        style={{ 
+      <div
+        className={"hidden-residues-for-copy-paste"}
+        style={{
           top: verticalOffset,
-          left: horizontalWorldOffset 
+          left: horizontalWorldOffset
             ? -1 * horizontalWorldOffset
             : undefined,
-          fontSize: fontSize, 
+          fontSize: fontSize,
           fontFamily: MONO_FONT_FAMILY,
           lineHeight: lineHeight + "px"
         }}>
         {sequencesInViewport.map((seqStr, idx) => {
+          const tooltip = rowTooltips ? rowTooltips[firstRowIdx + idx] : undefined;
           return (
-            <React.Fragment key={idx + seqStr}>
+            <span key={idx + seqStr} title={tooltip}>
               {seqStr} <br />
-            </React.Fragment>
+            </span>
           );
         })}
       </div>

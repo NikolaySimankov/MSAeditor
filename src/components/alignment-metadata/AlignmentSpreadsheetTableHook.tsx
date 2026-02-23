@@ -3,28 +3,28 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 
-import { 
-  VirtualizedMatrixViewer 
+import {
+  VirtualizedMatrixViewer
 } from "../virtualization/VirtualizedMatrixViewerHook";
-import { 
-  generateUUIDv4, 
-  startEndIdxToArray 
+import {
+  generateUUIDv4,
+  startEndIdxToArray
 } from "../../common/Utils";
 import {
   IControllerRole,
   IResponderRole,
   IVirtualizeParams,
-  IVirtualizedMatrixContent, 
-  ScrollbarOptions, 
-  VirtualizationRole, 
-  VirtualizationStrategy 
+  IVirtualizedMatrixContent,
+  ScrollbarOptions,
+  VirtualizationRole,
+  VirtualizationStrategy
 } from "../virtualization/VirtualizationTypes";
 import { ISpreadsheetColumn } from "./AlignmentSpreadsheetHook";
 import { useResizeGrid } from "../layout/ResizeGridHook";
 
 export interface IAlignmentSpreadsheetTableProps {
   alignmentUUID: string;
-  columns: {[key: string]: ISpreadsheetColumn};
+  columns: { [key: string]: ISpreadsheetColumn };
   columnKeys: string[];
   columnWidths: number[];
   fullActualWidth: number;
@@ -41,7 +41,7 @@ export interface IAlignmentSpreadsheetTableProps {
   showHeader?: boolean;
 }
 
-export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps){
+export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps) {
 
   const {
     alignmentUUID,
@@ -65,19 +65,19 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
   const containerId = useMemo(generateUUIDv4, []); //unique id for virtualization
 
   //generate horizontal virtualizations.
-  const horizControllerVirtParams = useMemo(()=>{
+  const horizControllerVirtParams = useMemo(() => {
     const params = {
       virtualizationStrategy: VirtualizationStrategy.Virtualize,
       scrollbar: horizScrollbar,
       hoverTracker: undefined,
 
       //account for header in the scrolled indicator shadow
-      startScrolledIndicatorStyleAttr: {top: `-${HEADER_HEIGHT}px`},
-      endScrolledIndicatorStyleAttr: {top: `-${HEADER_HEIGHT}}px`},
+      startScrolledIndicatorStyleAttr: { top: `-${HEADER_HEIGHT}px` },
+      endScrolledIndicatorStyleAttr: { top: `-${HEADER_HEIGHT}}px` },
     }
     return {
       ...{
-        virtualizationId: 
+        virtualizationId:
           `x_auto_generated_spreadsheet_virtualization_${alignmentUUID}_${containerId}`,
         role: VirtualizationRole.Controller,
         cellCount: 1,
@@ -93,7 +93,7 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
     HEADER_HEIGHT,
   ]);
 
-  const vertVirtParams = useMemo(()=>{
+  const vertVirtParams = useMemo(() => {
     const additionalParams = {
       virtualizationStrategy: VirtualizationStrategy.Manual,//VirtualizationStrategy.Virtualize,
       scrollbar: vertScrollbar,//.OnHoverWhenOverflowed,
@@ -107,16 +107,16 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
   ]);
 
   // Remove any non-alphanumeric characters in column keys so that they work as CSS strings
-  const normalizedColumnKeys = useMemo(()=>{
-    return columnKeys.map((colKey)=>{
+  const normalizedColumnKeys = useMemo(() => {
+    return columnKeys.map((colKey) => {
       return colKey.replaceAll(/\W/g, "");
     });
   }, [columnKeys]);
-  
-  const draggerMoved = useCallback((newX: number, key: string)=>{
+
+  const draggerMoved = useCallback((newX: number, key: string) => {
     const idx = normalizedColumnKeys.indexOf(key);
     const headerElems = headerRef.current?.getElementsByClassName("column-header");
-    if(!headerElems || headerElems.length < idx){
+    if (!headerElems || headerElems.length < idx) {
       console.error(
         `Unable to resize - resizableElement does not exist for "${key}"`
       );
@@ -125,8 +125,8 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
 
     const boundingBox = headerElems[idx].getBoundingClientRect();
     const newProposedWidth = (
-      newX - 
-      (resizeBarSizePx/2) -      //center of resize element
+      newX -
+      (resizeBarSizePx / 2) -      //center of resize element
       boundingBox.x              //actual offset of grid
     );
 
@@ -140,10 +140,10 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
 
   const resizerDoubleClicked = useCallback((key: string) => {
     columnWidthUpdateRequested(columnKeys[normalizedColumnKeys.indexOf(key)])
-  }, [ columnWidthUpdateRequested, columnKeys, normalizedColumnKeys ]);
+  }, [columnWidthUpdateRequested, columnKeys, normalizedColumnKeys]);
 
-  const gridAreaResizerNames = useMemo(()=>{
-    return normalizedColumnKeys.map((colKey, idx)=>{
+  const gridAreaResizerNames = useMemo(() => {
+    return normalizedColumnKeys.map((colKey, idx) => {
       return `${colKey}-resizer`;
     });
   }, [normalizedColumnKeys]);
@@ -159,92 +159,96 @@ export function AlignmentSpreadsheetTable(props: IAlignmentSpreadsheetTableProps
   return (
     <>
       {colResizers.draggerFullScreenElement}
-        <VirtualizedMatrixViewer 
-          getMatrixContent={(params: IVirtualizedMatrixContent) => {
-            const rows = startEndIdxToArray(
-              params.firstRowIdxToRender, params.lastRowIdxToRender
-            );
+      <VirtualizedMatrixViewer
+        getMatrixContent={(params: IVirtualizedMatrixContent) => {
+          const rows = startEndIdxToArray(
+            params.firstRowIdxToRender, params.lastRowIdxToRender
+          );
 
-            const headerDivs = columnKeys.map((colKey, idx) => {
-              const gridAreaKey = normalizedColumnKeys[idx];
-              return (
-                <React.Fragment key={idx}>
-                  <div 
-                    className="column-header"
-                    style={{
-                      gridArea: gridAreaKey,
-                      padding: `0 ${leftRightMarginInTableCells}px`,
-                    }}>
-                    {columns[colKey].initialColumnName
-                      ? columns[colKey].initialColumnName
-                      : "\u00A0"}
-                  </div>
-                  {colResizers.resizeSeparators[gridAreaKey]}
-                </React.Fragment>
-              )
-            });
-
-            const contentDivs = columnKeys.map((colKey, colIdx) => {
-              const data = columns[colKey].rawData;
-              const gridAreaKey = normalizedColumnKeys[colIdx];
-              let className = "table-column"
-              if (columns[colKey].key === "rownum") {
-                className += " rownum"
-              }
-              return (
-                <React.Fragment key={colIdx}>
-                  <div className={className} style={{
-                    gridArea: gridAreaKey,
-                    gridAutoRows: `${rowHeight}px`,
-                  }}>
-                    { 
-                      rows.map((rowIdx)=>{ 
-                        return (
-                          <div key={rowIdx} 
-                            style={{padding: `0 ${leftRightMarginInTableCells}px`}}>
-                              <span>{data[rowIdx]}</span>
-                          </div> )
-                      }) 
-                    }
-                  </div>
-                  
-                  {colResizers.resizeSeparators[gridAreaKey]}
-                </React.Fragment>
-              )
-            });
-
-            const gridTemplateColumns = columnWidths.map((width)=>{
-              return `${width}px ${resizeBarSizePx}px`
-            }).join(" ");
-
-            const gridTemplateAreas = '"' + normalizedColumnKeys.map((key)=>{
-              return `${key} ${key}-resizer`
-            }).join(" ") + '"';
-
+          const headerDivs = columnKeys.map((colKey, idx) => {
+            const gridAreaKey = normalizedColumnKeys[idx];
             return (
-              <>
-                <div className={`${className} header`} ref={headerRef} style={{
-                  display: !showHeader ? "none" : undefined,
-                  top: `-${HEADER_HEIGHT}px`,
-                  height: `${HEADER_HEIGHT}px`,
-                  lineHeight: `${HEADER_HEIGHT}px`,
+              <React.Fragment key={idx}>
+                <div
+                  className="column-header"
+                  style={{
+                    gridArea: gridAreaKey,
+                    padding: `0 ${leftRightMarginInTableCells}px`,
+                  }}>
+                  {columns[colKey].initialColumnName
+                    ? columns[colKey].initialColumnName
+                    : "\u00A0"}
+                </div>
+                {colResizers.resizeSeparators[gridAreaKey]}
+              </React.Fragment>
+            )
+          });
+
+          const contentDivs = columnKeys.map((colKey, colIdx) => {
+            const data = columns[colKey].rawData;
+            const gridAreaKey = normalizedColumnKeys[colIdx];
+            let className = "table-column"
+            if (columns[colKey].key === "rownum") {
+              className += " rownum"
+            }
+            return (
+              <React.Fragment key={colIdx}>
+                <div className={className} style={{
+                  gridArea: gridAreaKey,
+                  gridAutoRows: `${rowHeight}px`,
+                }}>
+                  {
+                    rows.map((rowIdx) => {
+                      const renderer = columns[colKey].cellRenderer;
+                      return (
+                        <div key={rowIdx}
+                          style={{ padding: `0 ${leftRightMarginInTableCells}px` }}>
+                          {renderer
+                            ? renderer(rowIdx, data[rowIdx])
+                            : <span>{data[rowIdx]}</span>
+                          }
+                        </div>)
+                    })
+                  }
+                </div>
+
+                {colResizers.resizeSeparators[gridAreaKey]}
+              </React.Fragment>
+            )
+          });
+
+          const gridTemplateColumns = columnWidths.map((width) => {
+            return `${width}px ${resizeBarSizePx}px`
+          }).join(" ");
+
+          const gridTemplateAreas = '"' + normalizedColumnKeys.map((key) => {
+            return `${key} ${key}-resizer`
+          }).join(" ") + '"';
+
+          return (
+            <>
+              <div className={`${className} header`} ref={headerRef} style={{
+                display: !showHeader ? "none" : undefined,
+                top: `-${HEADER_HEIGHT}px`,
+                height: `${HEADER_HEIGHT}px`,
+                lineHeight: `${HEADER_HEIGHT}px`,
+                gridTemplateColumns,
+                gridTemplateAreas,
+              }}>  {headerDivs} </div>
+
+              <div className="content-holder">
+                <div className={`${className} content`} style={{
+                  top: `${params.renderShiftTopPx}px`,
                   gridTemplateColumns,
                   gridTemplateAreas,
-                }}>  {headerDivs} </div>
-
-                <div className="content-holder">
-                  <div className={`${className} content`} style={{
-                    top: `${params.renderShiftTopPx}px`, 
-                    gridTemplateColumns,
-                    gridTemplateAreas,
-                  }}> {contentDivs} </div>
-                </div>
-              </>
-            )
-          }} 
-          horizontalParams={horizControllerVirtParams} 
-          verticalParams={vertVirtParams}          
-        />
+                }}> {contentDivs} </div>
+              </div>
+            </>
+          )
+        }}
+        horizontalParams={horizControllerVirtParams}
+        verticalParams={vertVirtParams}
+      />
     </>
   )
 }

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import "./App.scss";
 import { downloadFullViewportSVG } from "./common/FileExporter"
-import { 
-  AlignmentViewer, 
+import {
+  AlignmentViewer,
   IBarplotExposedProps
 } from "./components/AlignmentViewerHook";
 import { shallowEqual } from "react-redux";
@@ -83,8 +83,9 @@ const initialEditHistory: IEditHistory = {
   future: [],
 };
 
-export default function App(){
+export default function App() {
   const triggerShowSearch = React.useRef<() => void | undefined>();
+  const triggerSetMotifQuery = React.useRef<((query: string) => void) | undefined>();
 
   //local state
   const [state, setState] = useState({
@@ -114,9 +115,13 @@ export default function App(){
     { startCol: number; endCol: number } | undefined
   >(undefined);
 
-  const [highlightRowRange, setHighlightRowRange] = useState<
-    { startRow: number; endRow: number } | undefined
-  >(undefined);
+  const [selectedRows, setSelectedRows] = useState<number[]>([]);
+
+  // Toggle visibility of %Identity and ID annotation columns
+  const [showDetailAnnotations, setShowDetailAnnotations] = useState(true);
+
+  // Confirmation popup for row removal via double-click
+  const [pendingRemoveRow, setPendingRemoveRow] = useState<number | null>(null);
 
   // Edit history (cuts, fragment names, excluded rows)
   const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
@@ -139,7 +144,7 @@ export default function App(){
   const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
   const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
 
-  const hideSettingsFn = useCallback(()=>{
+  const hideSettingsFn = useCallback(() => {
     setState({
       ...state,
       showSettings: false
@@ -197,14 +202,8 @@ export default function App(){
     return { displayAlignment: filtered, origToDisplayIdx: mapping };
   }, [alignment, excludedRows]);
 
-  const handleSequenceSelect = useCallback((seqIdx: number | null) => {
-    if (seqIdx === null) {
-      setHighlightRowRange(undefined);
-      return;
-    }
-    // Store the original index for the highlight
-    setHighlightRowRange({ startRow: seqIdx, endRow: seqIdx });
-    // Scroll to the mapped index in the display alignment
+  // Scroll the MSA viewport to center on a given original-index row
+  const scrollToRow = useCallback((seqIdx: number) => {
     const displayIdx = origToDisplayIdx.get(seqIdx);
     if (!displayAlignment || displayIdx === undefined) return;
     const virtId = `y_viewport_virtualization_${displayAlignment.getUUID()}`;
@@ -218,6 +217,36 @@ export default function App(){
       }));
     }
   }, [displayAlignment, origToDisplayIdx]);
+
+  // Single-click on a sequence: replace selection with just that row
+  const handleSequenceSelect = useCallback((seqIdx: number | null) => {
+    if (seqIdx === null) {
+      setSelectedRows([]);
+      return;
+    }
+    setSelectedRows([seqIdx]);
+  }, []);
+
+  // Multi-select: set the entire selection to the given array of rows
+  const handleSequenceMultiSelect = useCallback((seqIdxs: number[]) => {
+    setSelectedRows(seqIdxs);
+  }, []);
+
+  // Shift+Click on a row in the annotations: extend selection range
+  const handleRowShiftClick = useCallback((seqIdx: number) => {
+    setSelectedRows(prev => {
+      if (prev.length === 0) return [seqIdx];
+      // Build contiguous range from min(anchor, clicked) to max(anchor, clicked)
+      const anchor = prev[prev.length - 1]; // last selected = anchor
+      const from = Math.min(anchor, seqIdx);
+      const to = Math.max(anchor, seqIdx);
+      const range: number[] = [];
+      for (let i = from; i <= to; i++) range.push(i);
+      // Union with existing selection
+      const merged = Array.from(new Set([...prev, ...range]));
+      return merged;
+    });
+  }, []);
 
   const handleMotifHitSelect = useCallback((hit: IMotifHitInfo | null) => {
     if (!hit) {
@@ -245,14 +274,16 @@ export default function App(){
     }
   }, [displayAlignment]);
 
-  // Map highlight row range from original indices to display indices
-  const displayHighlightRowRange = useMemo(() => {
-    if (!highlightRowRange) return undefined;
-    const startDisplay = origToDisplayIdx.get(highlightRowRange.startRow);
-    const endDisplay = origToDisplayIdx.get(highlightRowRange.endRow);
-    if (startDisplay === undefined || endDisplay === undefined) return undefined;
-    return { startRow: startDisplay, endRow: endDisplay };
-  }, [highlightRowRange, origToDisplayIdx]);
+  // Map selected rows from original indices to display indices
+  const displayHighlightRows = useMemo(() => {
+    if (selectedRows.length === 0) return undefined;
+    const mapped: number[] = [];
+    for (const origIdx of selectedRows) {
+      const d = origToDisplayIdx.get(origIdx);
+      if (d !== undefined) mapped.push(d);
+    }
+    return mapped.length > 0 ? mapped : undefined;
+  }, [selectedRows, origToDisplayIdx]);
 
   //
   // MSA editing: save / export helpers
@@ -389,20 +420,36 @@ export default function App(){
     URL.revokeObjectURL(url);
   }, [alignment, excludedRows, cutPositions, fragmentNames, buildFastaForColumns, downloadText]);
 
-  // Remove / restore the currently highlighted row
-  const handleRemoveHighlightedRow = useCallback(() => {
-    if (highlightRowRange !== undefined) {
-      handleToggleRowExcluded(highlightRowRange.startRow);
+  // Remove / restore currently selected rows
+  const handleRemoveSelectedRows = useCallback(() => {
+    for (const rowIdx of selectedRows) {
+      handleToggleRowExcluded(rowIdx);
     }
-  }, [highlightRowRange, handleToggleRowExcluded]);
+  }, [selectedRows, handleToggleRowExcluded]);
+
+  // Exclude multiple rows at once (for sidebar "Remove All" button)
+  const handleExcludeMultiple = useCallback((rowIdxs: number[]) => {
+    for (const rowIdx of rowIdxs) {
+      if (!excludedRows.includes(rowIdx)) {
+        handleToggleRowExcluded(rowIdx);
+      }
+    }
+  }, [excludedRows, handleToggleRowExcluded]);
+
+  // Text selection in MSA → set motif search query in sidebar
+  const handleTextSelected = useCallback((text: string) => {
+    if (triggerSetMotifQuery.current) {
+      triggerSetMotifQuery.current(text);
+    }
+  }, []);
 
   //
   // settings box and main app rendering
   //
   const logoSvgId = alignment ? `logo-${alignment.getUUID()}` : "logoplot";
 
-  const barplotsProps: IBarplotExposedProps[] = useMemo(()=>{
-    return !alignment ? [] : barplots.map((bp)=>{
+  const barplotsProps: IBarplotExposedProps[] = useMemo(() => {
+    return !alignment ? [] : barplots.map((bp) => {
       return {
         svgId: `${bp.key}-barplot-${alignment?.getUUID()}`,
         dataSeriesSet: [bp],
@@ -414,9 +461,9 @@ export default function App(){
     barplots
   ]);
 
-  const renderedAlignment = useMemo(()=>{
-    return !displayAlignment 
-      ? undefined 
+  const renderedAlignment = useMemo(() => {
+    return !displayAlignment
+      ? undefined
       : (
         <div className="app-content">
           <AlignmentViewer
@@ -426,8 +473,8 @@ export default function App(){
             residueColoring={residueColoring}
             positionsToStyle={positionsToStyle}
             triggerShowSearch={triggerShowSearch}
-            mainViewportVisibleChanged={(newIdxs)=>{
-              if(!shallowEqual(state.mainViewportVisibleIdxs, newIdxs)){
+            mainViewportVisibleChanged={(newIdxs) => {
+              if (!shallowEqual(state.mainViewportVisibleIdxs, newIdxs)) {
                 setState({
                   ...state,
                   mainViewportVisibleIdxs: newIdxs
@@ -441,6 +488,7 @@ export default function App(){
             showQuery={false}
             showConsensus={true}
             showAnnotations={showAnnotations}
+            showDetailAnnotations={showDetailAnnotations}
             showLogo={showLogo}
             logoOptions={{
               svgId: logoSvgId,
@@ -448,12 +496,16 @@ export default function App(){
             }}
             barplots={barplotsProps}
             highlightColumnRange={highlightColumnRange}
-            highlightRowRange={displayHighlightRowRange}
+            highlightRows={displayHighlightRows}
             showFragmentCutRow={true}
             cutPositions={cutPositions}
             fragmentNames={fragmentNames}
             onCutToggle={handleCutToggle}
             onFragmentRenamed={handleFragmentRenamed}
+            onRowClick={handleSequenceSelect}
+            onRowShiftClick={handleRowShiftClick}
+            onRowDoubleClick={(seqIdx: number) => setPendingRemoveRow(seqIdx)}
+            onTextSelected={handleTextSelected}
           ></AlignmentViewer>
         </div>
       )
@@ -462,11 +514,12 @@ export default function App(){
     barplotsProps,
     logoType,
     highlightColumnRange,
-    displayHighlightRowRange,
+    displayHighlightRows,
     positionsToStyle,
     residueColoring,
     logoSvgId,
     showAnnotations,
+    showDetailAnnotations,
     showLogo,
     sortBy,
     state,
@@ -477,12 +530,15 @@ export default function App(){
     fragmentNames,
     handleCutToggle,
     handleFragmentRenamed,
+    handleSequenceSelect,
+    handleRowShiftClick,
+    handleTextSelected,
   ]);
 
   //
   // the full settings box
   //
-  const renderedSettingsBox = useMemo(()=>{
+  const renderedSettingsBox = useMemo(() => {
 
     const alignmentDescription = alignment ? (
       <>
@@ -490,13 +546,13 @@ export default function App(){
         <h4>
           {`${alignment.getSequenceCount()} sequences (rows) and ${alignment.getSequenceLength()} positions (columns)`}
           {alignment.getNumberRemovedDuplicateSequences() > 0 ||
-           alignment.getNumberDuplicateSequencesInAlignment() > 0 ? (
-             <span className="duplicates-removed">
-               {alignment.getNumberRemovedDuplicateSequences() > 0
-                 ? `${"\u2605"} ${alignment.getNumberRemovedDuplicateSequences()} duplicate sequences removed`
-                 : `${"\u2605"} contains ${alignment.getNumberDuplicateSequencesInAlignment()} duplicate sequences`}
-             </span>
-           ) : null}
+            alignment.getNumberDuplicateSequencesInAlignment() > 0 ? (
+            <span className="duplicates-removed">
+              {alignment.getNumberRemovedDuplicateSequences() > 0
+                ? `${"\u2605"} ${alignment.getNumberRemovedDuplicateSequences()} duplicate sequences removed`
+                : `${"\u2605"} contains ${alignment.getNumberDuplicateSequencesInAlignment()} duplicate sequences`}
+            </span>
+          ) : null}
         </h4>
       </>
     ) : (
@@ -509,7 +565,7 @@ export default function App(){
     return (
       <>
         {settings.dropZoneElement}
-        <div style={{display: alignment && !showSettings ? "none" : undefined}}>
+        <div style={{ display: alignment && !showSettings ? "none" : undefined }}>
           {settings.element}
         </div>
 
@@ -535,32 +591,32 @@ export default function App(){
                     width="16"
                     height="16"
                     src={`${process.env.PUBLIC_URL}/github-mark.svg`}
-                  /> 
+                  />
                 </a>
-    
+
                 <button
                   className={`download button-link${!alignment ? " hide" : ""}`}
                   type="button"
                   title="Download Full Viewport"
-                  onClick={()=>{
-                    if (alignment){
+                  onClick={() => {
+                    if (alignment) {
                       downloadFullViewportSVG({
                         alignment: alignment,
                         sortBy: sortBy,
-                        alignmentType: alignmentType, 
+                        alignmentType: alignmentType,
                         aaColorScheme: aaColorScheme,
-                        positionsToStyle: positionsToStyle, 
-                        residueColoring: residueColoring, 
+                        positionsToStyle: positionsToStyle,
+                        residueColoring: residueColoring,
                         logoSvgId: logoSvgId,
                         barplots: barplotsProps.map(bp => {
                           return {
-                            svgId: bp.svgId, 
-                            title: bp.dataSeriesSet.map(ds=>ds.description).join("/")
+                            svgId: bp.svgId,
+                            title: bp.dataSeriesSet.map(ds => ds.description).join("/")
                           };
                         }),
                         includePositionAxis: true,
                         includeMetadata: true,
-                        startSeqIdx: state.mainViewportVisibleIdxs?.seqIdxStart, 
+                        startSeqIdx: state.mainViewportVisibleIdxs?.seqIdxStart,
                         endSeqIdx: state.mainViewportVisibleIdxs?.seqIdxEnd,
                       });
 
@@ -590,20 +646,20 @@ export default function App(){
                   }}
                 >
                   <img
-                    alt="Download Alignment" 
+                    alt="Download Alignment"
                     width="16"
                     height="16"
                     src={`${process.env.PUBLIC_URL}/download.svg`}
                   />
                 </button>
-                
+
                 <button
                   id="search-button"
                   className="search-button button-link"
                   type="button"
                   title="Show Search"
                   onClick={() => {
-                    if(triggerShowSearch.current) triggerShowSearch.current();
+                    if (triggerShowSearch.current) triggerShowSearch.current();
                   }}
                 >
                   <img
@@ -620,7 +676,7 @@ export default function App(){
                   type="button"
                   style={{ paddingRight: 0 }}
                   title={showSettings ? "Hide Settings" : "Show Settings"}
-                  onClick={()=>{
+                  onClick={() => {
                     setState({
                       ...state,
                       showSettings: !showSettings,
@@ -687,25 +743,20 @@ export default function App(){
                   &#8631;
                 </button>
 
-                {alignment && highlightRowRange !== undefined && (
-                  <>
-                    <span className="toolbar-separator" />
-                    <button
-                      id="remove-row-button"
-                      className="button-link toolbar-btn remove-row-btn"
-                      type="button"
-                      title={
-                        excludedRows.includes(highlightRowRange.startRow)
-                          ? `Restore row ${highlightRowRange.startRow + 1}`
-                          : `Remove row ${highlightRowRange.startRow + 1} from MSA`
-                      }
-                      onClick={handleRemoveHighlightedRow}
-                    >
-                      {excludedRows.includes(highlightRowRange.startRow) ? "\u21A9 Restore Row" : "\u2715 Remove Row"}
-                    </button>
-                  </>
-                )}
-              </div> 
+                <span className="toolbar-separator" />
+
+                <button
+                  id="toggle-annotations-button"
+                  className={`button-link toolbar-btn${!alignment ? " hide" : ""}`}
+                  type="button"
+                  title={showDetailAnnotations ? "Hide ID & %Identity columns" : "Show ID & %Identity columns"}
+                  onClick={() => setShowDetailAnnotations(prev => !prev)}
+                >
+                  {showDetailAnnotations ? "\uD83D\uDCCB Hide Annotations" : "\uD83D\uDCCB Show Annotations"}
+                </button>
+
+
+              </div>
             </form>
           </div>
         </div>
@@ -716,7 +767,7 @@ export default function App(){
     alignmentType,
     barplotsProps,
     aaColorScheme,
-    positionsToStyle, 
+    positionsToStyle,
     residueColoring,
     logoSvgId,
     showSettings,
@@ -726,19 +777,18 @@ export default function App(){
     state,
     cutPositions,
     excludedRows,
-    highlightRowRange,
     canUndo,
     canRedo,
+    showDetailAnnotations,
     handleSave,
     handleExportFragments,
     handleUndo,
     handleRedo,
-    handleRemoveHighlightedRow,
   ]);
-  
+
   return (
     <>
-      { renderedSettingsBox }
+      {renderedSettingsBox}
       <div className={`fullscreen-loading-indicator ${alignmentLoading ? "" : "hidden"}`}>
         <div className="loader" />
 
@@ -830,10 +880,49 @@ export default function App(){
           alignment={alignment}
           onHitSelect={handleMotifHitSelect}
           onSequenceSelect={handleSequenceSelect}
+          onSequenceMultiSelect={handleSequenceMultiSelect}
+          selectedRows={selectedRows}
           excludedRows={excludedRows}
           onRowExcludeToggle={handleToggleRowExcluded}
+          onExcludeMultiple={handleExcludeMultiple}
+          setMotifQueryRef={triggerSetMotifQuery}
         />
       )}
+
+      {/* Confirmation popup for row removal */}
+      {pendingRemoveRow !== null && alignment && (() => {
+        const seq = alignment.getSequences(sortBy)[pendingRemoveRow];
+        const seqId = seq?.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ?? `Row ${pendingRemoveRow + 1}`;
+        const isExcluded = excludedRows.includes(pendingRemoveRow);
+        return (
+          <div className="confirm-overlay" onClick={() => setPendingRemoveRow(null)}>
+            <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+              <p>
+                {isExcluded
+                  ? <>Restore sequence <strong>{seqId}</strong> (row {pendingRemoveRow + 1}) back into the MSA?</>
+                  : <>Remove sequence <strong>{seqId}</strong> (row {pendingRemoveRow + 1}) from the MSA?</>}
+              </p>
+              <div className="confirm-buttons">
+                <button
+                  className="confirm-btn confirm-yes"
+                  onClick={() => {
+                    handleToggleRowExcluded(pendingRemoveRow);
+                    setPendingRemoveRow(null);
+                  }}
+                >
+                  {isExcluded ? "Restore" : "Remove"}
+                </button>
+                <button
+                  className="confirm-btn confirm-no"
+                  onClick={() => setPendingRemoveRow(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 };
