@@ -288,21 +288,43 @@ export default function App() {
   //
   // MSA editing: save / export helpers
   //
+  const MIN_RESIDUES_FOR_EXPORT = 30;
+
   const buildFastaForColumns = useCallback((
     startCol: number, endCol: number, excludedSet: Set<number>
   ) => {
     if (!alignment) return "";
     const sequences = alignment.getSequences(sortBy);
     const lines: string[] = [];
+    let skipped = 0;
     sequences.forEach((seq, seqIdx) => {
       if (excludedSet.has(seqIdx)) return;
       const id =
         seq.annotations[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] ||
         seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ||
         `seq${seqIdx + 1}`;
-      const subSeq = seq.sequence.slice(startCol, endCol + 1);
+
+      // Extract the column slice, then strip all gap characters
+      const subSeq = seq.sequence
+        .slice(startCol, endCol + 1)
+        .replace(/[-\.]/g, "");
+
+      // Skip sequences that are entirely gaps or too short to be meaningful
+      if (subSeq.length < MIN_RESIDUES_FOR_EXPORT) {
+        skipped++;
+        return;
+      }
+
       lines.push(`>${id}\n${subSeq}`);
     });
+
+    if (skipped > 0) {
+      console.info(
+        `[Export] Skipped ${skipped} sequence(s) with fewer than ` +
+        `${MIN_RESIDUES_FOR_EXPORT} non-gap residues in the exported region.`
+      );
+    }
+
     return lines.join("\n");
   }, [alignment, sortBy]);
 
@@ -380,6 +402,9 @@ export default function App() {
       return `${baseName}_${safeName}.fa`;
     };
 
+    // Fragments named exactly "X" (case-insensitive) are intentionally skipped
+    const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
+
     // Try File System Access API to write directly to a user-chosen folder
     if (typeof (window as any).showDirectoryPicker === "function") {
       try {
@@ -387,6 +412,7 @@ export default function App() {
           mode: "readwrite",
         });
         for (const frag of frags) {
+          if (isExcludedByName(frag.name)) continue;
           const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
           const filename = buildFilename(frag.name);
           const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
@@ -406,6 +432,7 @@ export default function App() {
     const folderName = `${baseName}_fragments`;
     const folder = zip.folder(folderName)!;
     for (const frag of frags) {
+      if (isExcludedByName(frag.name)) continue;
       const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
       folder.file(buildFilename(frag.name), content);
     }
