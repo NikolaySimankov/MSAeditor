@@ -88,16 +88,22 @@
 
     .fcut-name-input {
         font-size: 30px;
-        width: 90%;
+        /* auto width so the box fits the text, not the whole fragment band */
+        width: auto;
+        min-width: 80px;
+        max-width: 320px;
         border: 1px solid #90caf9;
         border-radius: 3px;
-        padding: 0 3px;
+        padding: 2px 6px;
         outline: none;
         background: #fff;
         pointer-events: auto;
+        /* keep it vertically centred inside the row */
+        line-height: 1;
 
         &:focus {
             border-color: #1565c0;
+            box-shadow: 0 0 0 2px rgba(21, 101, 192, 0.25);
         }
     }
 }

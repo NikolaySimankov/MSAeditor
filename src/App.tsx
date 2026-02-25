@@ -218,6 +218,22 @@ export default function App() {
     }
   }, [displayAlignment, origToDisplayIdx]);
 
+  // Scroll the MSA viewport to centre on a fragment column range
+  const handleFragmentSelect = useCallback((startCol: number, endCol: number) => {
+    if (!displayAlignment) return;
+    const virtId = `x_viewport_virtualization_${displayAlignment.getUUID()}`;
+    const virtState = reduxStore.getState().virtualizations[virtId];
+    if (virtState) {
+      const midCol = (startCol + endCol) / 2;
+      const midPx = (midCol + 0.5) * virtState.cellSizePx;
+      const targetOffset = midPx - virtState.containerSizePx / 2;
+      reduxStore.dispatch(setWorldOffset({
+        virtualizationId: virtId,
+        worldOffsetPx: Math.max(0, targetOffset),
+      }));
+    }
+  }, [displayAlignment]);
+
   // Single-click on a sequence: replace selection with just that row
   const handleSequenceSelect = useCallback((seqIdx: number | null) => {
     if (seqIdx === null) {
@@ -918,6 +934,11 @@ export default function App() {
           onRowExcludeToggle={handleToggleRowExcluded}
           onExcludeMultiple={handleExcludeMultiple}
           setMotifQueryRef={triggerSetMotifQuery}
+          cutPositions={cutPositions}
+          fragmentNames={fragmentNames}
+          numColumns={alignment.getSequenceLength()}
+          onFragmentSelect={handleFragmentSelect}
+          onFragmentRenamed={handleFragmentRenamed}
         />
       )}
 
