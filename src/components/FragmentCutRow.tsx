@@ -8,6 +8,7 @@
  */
 import "./FragmentCutRow.scss";
 import React, { useCallback, useMemo, useState } from "react";
+import { useSelector } from "react-redux";
 import {
   IControllerRole,
   IResponderRole,
@@ -17,12 +18,17 @@ import {
 } from "./virtualization/VirtualizationTypes";
 import { VirtualizedHorizontalViewer } from "./virtualization/VirtualizedMatrixViewerHook";
 
+/** Sentinel key used for the final (rightmost) fragment in fragmentNames. */
+export const FRAGMENT_END_KEY = "end";
+
 export interface IFragment {
   name: string;
   /** 0-based, inclusive */
   startCol: number;
   /** 0-based, inclusive */
   endCol: number;
+  /** Key used to look up / store this fragment's name. */
+  cutKey: string;
 }
 
 export interface IFragmentCutRowProps {
@@ -32,10 +38,14 @@ export interface IFragmentCutRowProps {
   /** Column indices *after* which a cut is placed (0-based).
    *  E.g. cutPositions=[3] → fragment-0 = cols 0–3, fragment-1 = cols 4+ */
   cutPositions: number[];
-  /** Names parallel to the derived fragment list. */
-  fragmentNames: string[];
+  /**
+   * Names keyed by cut boundary: the cut-column number (as a string) for every
+   * non-last fragment, and the string "end" for the final fragment.
+   * This survives cut insertion/removal without index drift.
+   */
+  fragmentNames: Record<string, string>;
   horizontalVirtualization: IControllerRole | IResponderRole;
-  onFragmentRenamed: (fragmentIdx: number, newName: string) => void;
+  onFragmentRenamed: (cutKey: string, newName: string) => void;
 }
 
 export function FragmentCutRow(props: IFragmentCutRowProps) {
@@ -49,9 +59,20 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
     onFragmentRenamed,
   } = props;
 
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
 
   const totalWidth = numColumns * residueWidth;
+
+  // Track the horizontal scroll offset and visible container width from Redux
+  // so we can keep fragment labels visible within whatever portion of the
+  // fragment is currently on-screen.
+  const virtId = horizontalVirtualization.virtualizationId;
+  const worldOffset = useSelector(
+    (state: any) => (state.virtualizations?.[virtId]?.worldOffsetPx ?? 0) as number
+  );
+  const containerSize = useSelector(
+    (state: any) => (state.virtualizations?.[virtId]?.containerSizePx ?? totalWidth) as number
+  );
 
   /* ── derived: sorted unique cuts ─────────────────────────────────────── */
   const sortedCuts = useMemo(
@@ -63,18 +84,23 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
   const fragments: IFragment[] = useMemo(() => {
     const frags: IFragment[] = [];
     let start = 0;
+    let fragNum = 1;
     for (const cut of sortedCuts) {
       if (cut >= start && cut < numColumns - 1) {
+        const cutKey = String(cut);
         frags.push({
-          name: fragmentNames[frags.length] ?? `Fragment ${frags.length + 1}`,
+          cutKey,
+          name: fragmentNames[cutKey] ?? `Fragment ${fragNum}`,
           startCol: start,
           endCol: cut,
         });
         start = cut + 1;
+        fragNum++;
       }
     }
     frags.push({
-      name: fragmentNames[frags.length] ?? `Fragment ${frags.length + 1}`,
+      cutKey: FRAGMENT_END_KEY,
+      name: fragmentNames[FRAGMENT_END_KEY] ?? `Fragment ${fragNum}`,
       startCol: start,
       endCol: numColumns - 1,
     });
@@ -130,47 +156,73 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
   ]);
 
   /* ── HTML label overlays ───────────────────────────────────────────────
-   *  Wrappers are pointer-events:none so clicks fall through to the row.
-   *  Only the <input> (when editing) gets pointer-events:auto.
+   *  Each wrapper spans the full fragment width (absolute coords).
+   *  The inner label is re-centered on the *visible* sub-range of the
+   *  fragment so the name stays on-screen while scrolling.
    */
   const labelEls = useMemo(
     () =>
       fragments.map((frag, idx) => {
-        const left = frag.startCol * residueWidth;
-        const width = (frag.endCol - frag.startCol + 1) * residueWidth;
+        const fragLeft  = frag.startCol * residueWidth;
+        const fragRight = (frag.endCol + 1) * residueWidth;
+        const fragWidth = fragRight - fragLeft;
+
+        // Visible sub-range of this fragment in content coordinates
+        const visLeft  = Math.max(fragLeft,  worldOffset);
+        const visRight = Math.min(fragRight, worldOffset + containerSize);
+
+        // Center of the visible portion, expressed as an offset from fragLeft
+        // Falls back to geometric center when the fragment is fully off-screen.
+        const labelCenterInFrag =
+          visRight > visLeft
+            ? (visLeft + visRight) / 2 - fragLeft
+            : fragWidth / 2;
+
         return (
           <div
-            key={`label-${idx}`}
+            key={`label-${frag.cutKey}`}
             className="fcut-label-wrapper"
-            style={{ left, width, height: rowHeightPx, pointerEvents: "auto", cursor: "text" }}
-            title={`Cols ${frag.startCol + 1}\u2013${frag.endCol + 1} \u2022 double-click to rename`}
+            style={{ left: fragLeft, width: fragWidth, height: rowHeightPx }}
+            title={`Cols ${frag.startCol + 1}–${frag.endCol + 1} • double-click to rename`}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              setEditingIdx(idx);
+              setEditingKey(frag.cutKey);
             }}
           >
-            {editingIdx === idx ? (
+            {editingKey === frag.cutKey ? (
               <input
                 className="fcut-name-input"
-                style={{ pointerEvents: "auto" }}
+                style={{
+                  position: "absolute",
+                  left: labelCenterInFrag,
+                  transform: "translateX(-50%)",
+                  pointerEvents: "auto",
+                }}
                 value={frag.name}
-                onChange={(e) => onFragmentRenamed(idx, e.target.value)}
-                onBlur={() => setEditingIdx(null)}
+                onChange={(e) => onFragmentRenamed(frag.cutKey, e.target.value)}
+                onBlur={() => setEditingKey(null)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === "Escape")
-                    setEditingIdx(null);
+                    setEditingKey(null);
                 }}
                 autoFocus
               />
             ) : (
-              <span className="fcut-name">
+              <span
+                className="fcut-name"
+                style={{
+                  position: "absolute",
+                  left: labelCenterInFrag,
+                  transform: "translateX(-50%)",
+                }}
+              >
                 {frag.name}
               </span>
             )}
           </div>
         );
       }),
-    [fragments, residueWidth, rowHeightPx, editingIdx, onFragmentRenamed]
+    [fragments, residueWidth, rowHeightPx, editingKey, onFragmentRenamed, worldOffset, containerSize]
   );
 
   /* ── VirtualizedHorizontalViewer callback ────────────────────────────── */

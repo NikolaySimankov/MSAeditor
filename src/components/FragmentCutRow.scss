@@ -60,12 +60,13 @@
     .fcut-label-wrapper {
         position: absolute;
         top: 0;
+        /* centering is handled dynamically in JS via translateX(-50%) */
         display: flex;
         align-items: center;
-        justify-content: center;
         pointer-events: none;
         z-index: 2;
-        overflow: hidden;
+        /* allow the label to overflow its fragment band so it's always readable */
+        overflow: visible;
     }
 
     .fcut-name {
@@ -74,10 +75,11 @@
         color: #ffffff;
         cursor: text;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        /* no clipping — the label floats over the visible viewport area */
         padding: 0 6px;
         pointer-events: auto;
+        /* subtle text shadow so the name is legible over any background */
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 
         &:hover {
             text-decoration: underline dotted;

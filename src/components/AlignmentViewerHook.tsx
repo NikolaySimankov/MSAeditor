@@ -69,9 +69,13 @@ export type IAlignmentViewerProps = {
 
   /* Fragment cutting */
   cutPositions?: number[];
-  fragmentNames?: string[];
+  /**
+   * Names keyed by cut boundary (cut-column string) or "end" for the last
+   * fragment. See FragmentCutRow.FRAGMENT_END_KEY.
+   */
+  fragmentNames?: Record<string, string>;
   onCutToggle?: (afterCol: number) => void;
-  onFragmentRenamed?: (fragIdx: number, newName: string) => void;
+  onFragmentRenamed?: (cutKey: string, newName: string) => void;
 
   /* Row interaction on index column */
   onRowClick?: (seqIdx: number) => void;
@@ -203,7 +207,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
 
   const {
     cutPositions = [] as number[],
-    fragmentNames = [] as string[],
+    fragmentNames = {} as Record<string, string>,
     onCutToggle,
     onFragmentRenamed,
     onRowClick,

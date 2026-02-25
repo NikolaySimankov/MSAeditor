@@ -20,7 +20,8 @@ import JSZip from "jszip";
 // ──────────────────────────────────────────────────────────────────────────────
 interface IEditSnapshot {
   cutPositions: number[];
-  fragmentNames: string[];
+  /** Keys are cut-column strings (e.g. "42") or "end" for the last fragment. */
+  fragmentNames: Record<string, string>;
   excludedRows: number[];
 }
 interface IEditHistory {
@@ -30,7 +31,7 @@ interface IEditHistory {
 }
 type EditAction =
   | { type: "TOGGLE_CUT"; afterCol: number }
-  | { type: "RENAME_FRAGMENT"; fragIdx: number; name: string }
+  | { type: "RENAME_FRAGMENT"; cutKey: string; name: string }
   | { type: "TOGGLE_ROW_EXCLUDED"; rowIdx: number }
   | { type: "UNDO" }
   | { type: "REDO" };
@@ -50,8 +51,7 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
       return applyPresent({ ...state.present, cutPositions: next });
     }
     case "RENAME_FRAGMENT": {
-      const names = [...state.present.fragmentNames];
-      names[action.fragIdx] = action.name;
+      const names = { ...state.present.fragmentNames, [action.cutKey]: action.name };
       return applyPresent({ ...state.present, fragmentNames: names });
     }
     case "TOGGLE_ROW_EXCLUDED": {
@@ -79,7 +79,7 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
 }
 const initialEditHistory: IEditHistory = {
   past: [],
-  present: { cutPositions: [], fragmentNames: [], excludedRows: [] },
+  present: { cutPositions: [], fragmentNames: {}, excludedRows: [] },
   future: [],
 };
 
@@ -133,8 +133,8 @@ export default function App() {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol });
   }, []);
 
-  const handleFragmentRenamed = useCallback((fragIdx: number, name: string) => {
-    dispatchEdit({ type: "RENAME_FRAGMENT", fragIdx, name });
+  const handleFragmentRenamed = useCallback((cutKey: string, name: string) => {
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name });
   }, []);
 
   const handleToggleRowExcluded = useCallback((rowIdx: number) => {
@@ -374,21 +374,26 @@ export default function App() {
     const excludedSet = new Set(excludedRows);
     const sortedCuts = [...new Set(cutPositions)].sort((a, b) => a - b);
 
-    // Build fragment boundaries (same logic as FragmentCutRow)
+    // Build fragment boundaries (same logic as FragmentCutRow).
+    // Names are keyed by cut-column string or "end" for the last fragment —
+    // matching exactly how FragmentCutRow stores them, so renames survive
+    // cut insertion/removal without index drift.
     const frags: Array<{ name: string; startCol: number; endCol: number }> = [];
     let fragStart = 0;
+    let fragNum = 1;
     for (const cut of sortedCuts) {
       if (cut >= fragStart && cut < numCols - 1) {
         frags.push({
-          name: fragmentNames[frags.length] ?? `Fragment_${frags.length + 1}`,
+          name: fragmentNames[String(cut)] ?? `Fragment_${fragNum}`,
           startCol: fragStart,
           endCol: cut,
         });
         fragStart = cut + 1;
+        fragNum++;
       }
     }
     frags.push({
-      name: fragmentNames[frags.length] ?? `Fragment_${frags.length + 1}`,
+      name: fragmentNames["end"] ?? `Fragment_${fragNum}`,
       startCol: fragStart,
       endCol: numCols - 1,
     });
