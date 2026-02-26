@@ -488,3 +488,69 @@
 .fragment-stats-item-b {
     border-left: 2px solid #6a1b9a30;
 }
+
+/* ── Cut-remove separator between fragment cards ── */
+.frag-cut-separator {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 1px 6px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+
+    /* Show on hover of the separator itself or the adjacent fragment cards */
+    &:hover {
+        opacity: 1;
+    }
+}
+
+/* Make separator visible when the list itself is hovered */
+.fragment-stats-list:hover .frag-cut-separator {
+    opacity: 0.35;
+}
+.fragment-stats-list .frag-cut-separator:hover {
+    opacity: 1 !important;
+}
+
+.frag-cut-sep-line {
+    flex: 1;
+    height: 1px;
+    background: #c62828;
+    border-radius: 1px;
+}
+
+.frag-cut-sep-btn {
+    font-size: 10px;
+    font-weight: 700;
+    color: #fff;
+    background: #c62828;
+    border-radius: 50%;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.12s, transform 0.12s;
+    line-height: 1;
+
+    .frag-cut-separator:hover & {
+        background: #b71c1c;
+        transform: scale(1.15);
+    }
+}
+
+/* Layer B separators get the orange accent */
+.fragment-stats-item-b ~ .frag-cut-separator .frag-cut-sep-line,
+.fragment-stats-list-b .frag-cut-sep-line {
+    background: #e65100;
+}
+.fragment-stats-item-b ~ .frag-cut-separator .frag-cut-sep-btn,
+.fragment-stats-list-b .frag-cut-sep-btn {
+    background: #e65100;
+
+    .frag-cut-separator:hover & {
+        background: #bf360c;
+    }
+}

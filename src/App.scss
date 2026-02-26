@@ -576,3 +576,31 @@ button.button-link {
     border-color: #4a148c !important;
   }
 }
+
+/* ── Row B add / remove toolbar buttons ── */
+.layer-btn-add {
+  color: #6a1b9a !important;
+  border-color: #6a1b9a !important;
+  background: #f3e5f5 !important;
+
+  &:hover:not(:disabled) {
+    background: #e1bee7 !important;
+  }
+}
+
+.layer-btn-remove {
+  color: #b71c1c !important;
+  border-color: #e57373 !important;
+  background: #ffebee !important;
+  font-weight: 600 !important;
+
+  &:hover:not(:disabled) {
+    background: #ffcdd2 !important;
+  }
+}
+
+.layer-btn-active-b {
+  background: #6a1b9a !important;
+  border-color: #4a148c !important;
+  color: #fff !important;
+}

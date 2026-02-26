@@ -42,7 +42,8 @@ type EditAction =
   | { type: "TOGGLE_ROW_EXCLUDED"; rowIdx: number }
   | { type: "UNDO" }
   | { type: "REDO" }
-  | { type: "RESET" };
+  | { type: "RESET" }
+  | { type: "RESET_LAYER_B" };
 
 function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
   const applyPresent = (next: IEditSnapshot): IEditHistory => ({
@@ -96,6 +97,8 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
       };
     case "RESET":
       return initialEditHistory;
+    case "RESET_LAYER_B":
+      return applyPresent({ ...state.present, cutPositionsB: [], fragmentNamesB: {} });
   }
 }
 const initialEditHistory: IEditHistory = {
@@ -158,6 +161,8 @@ export default function App() {
 
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
+  /** Whether the second (B) cut row is visible at all. */
+  const [showRowB, setShowRowB] = useState<boolean>(false);
 
   const hideSettingsFn = useCallback(() => {
     setState({
@@ -436,75 +441,98 @@ export default function App() {
     if (!alignment) return;
     const numCols = alignment.getSequenceLength();
     const excludedSet = new Set(excludedRows);
-    const sortedCuts = [...new Set(cutPositions)].sort((a, b) => a - b);
-
-    // Build fragment boundaries (same logic as FragmentCutRow).
-    // Names are keyed by cut-column string or "end" for the last fragment —
-    // matching exactly how FragmentCutRow stores them, so renames survive
-    // cut insertion/removal without index drift.
-    const frags: Array<{ name: string; startCol: number; endCol: number }> = [];
-    let fragStart = 0;
-    let fragNum = 1;
-    for (const cut of sortedCuts) {
-      if (cut >= fragStart && cut < numCols - 1) {
-        frags.push({
-          name: fragmentNames[String(cut)] ?? `Fragment_${fragNum}`,
-          startCol: fragStart,
-          endCol: cut,
-        });
-        fragStart = cut + 1;
-        fragNum++;
-      }
-    }
-    frags.push({
-      name: fragmentNames["end"] ?? `Fragment_${fragNum}`,
-      startCol: fragStart,
-      endCol: numCols - 1,
-    });
-
-    // Base name: input file name without extension
     const baseName = alignment.getName().replace(/\.[^.]+$/, "");
 
-    // Build filename for each fragment: baseName_fragmentName.fa
-    const buildFilename = (fragName: string) => {
-      const safeName = fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_");
-      return `${baseName}_${safeName}.fa`;
+    /** Build fragment list from any (cuts, names) pair — same logic as FragmentCutRow. */
+    const buildFrags = (cuts: number[], names: Record<string, string>) => {
+      const sortedCuts = [...new Set(cuts)].sort((a, b) => a - b);
+      const frags: Array<{ name: string; startCol: number; endCol: number }> = [];
+      let fragStart = 0;
+      let fragNum = 1;
+      for (const cut of sortedCuts) {
+        if (cut >= fragStart && cut < numCols - 1) {
+          frags.push({
+            name: names[String(cut)] ?? `Fragment_${fragNum}`,
+            startCol: fragStart,
+            endCol: cut,
+          });
+          fragStart = cut + 1;
+          fragNum++;
+        }
+      }
+      frags.push({
+        name: names["end"] ?? `Fragment_${fragNum}`,
+        startCol: fragStart,
+        endCol: numCols - 1,
+      });
+      return frags;
     };
 
-    // Fragments named exactly "X" (case-insensitive) are intentionally skipped
+    const fragsA = buildFrags(cutPositions, fragmentNames);
+    const fragsB = showRowB ? buildFrags(cutPositionsB, fragmentNamesB) : [];
+
+    const buildFilename = (fragName: string) =>
+      `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
+
     const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
 
-    // Try File System Access API to write directly to a user-chosen folder
+    // ── Direct-folder path (File System Access API) ──────────────────────
     if (typeof (window as any).showDirectoryPicker === "function") {
       try {
-        const dirHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({
-          mode: "readwrite",
-        });
-        for (const frag of frags) {
-          if (isExcludedByName(frag.name)) continue;
-          const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-          const filename = buildFilename(frag.name);
-          const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-          const writable = await (fileHandle as any).createWritable();
-          await writable.write(content);
-          await writable.close();
+        const dirHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ mode: "readwrite" });
+
+        const writeFrags = async (
+          frags: Array<{ name: string; startCol: number; endCol: number }>,
+          folder: FileSystemDirectoryHandle
+        ) => {
+          for (const frag of frags) {
+            if (isExcludedByName(frag.name)) continue;
+            const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+            const fh = await folder.getFileHandle(buildFilename(frag.name), { create: true });
+            const writable = await (fh as any).createWritable();
+            await writable.write(content);
+            await writable.close();
+          }
+        };
+
+        if (fragsB.length > 0) {
+          // Two layers → write into sub-directories RowA/ and RowB/
+          const folderA = await dirHandle.getDirectoryHandle("RowA", { create: true });
+          const folderB = await dirHandle.getDirectoryHandle("RowB", { create: true });
+          await writeFrags(fragsA, folderA);
+          await writeFrags(fragsB, folderB);
+        } else {
+          await writeFrags(fragsA, dirHandle);
         }
-        return; // success — no fallback needed
+        return;
       } catch (err: any) {
-        // User cancelled the picker or API error — fall through to download
         if (err?.name === "AbortError") return;
       }
     }
 
-    // Fallback: bundle all fragment files into a ZIP and download
+    // ── ZIP fallback ─────────────────────────────────────────────────────
     const zip = new JSZip();
     const folderName = `${baseName}_fragments`;
-    const folder = zip.folder(folderName)!;
-    for (const frag of frags) {
-      if (isExcludedByName(frag.name)) continue;
-      const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-      folder.file(buildFilename(frag.name), content);
+    const root = zip.folder(folderName)!;
+
+    const addFragsToZip = (
+      frags: Array<{ name: string; startCol: number; endCol: number }>,
+      zipFolder: JSZip
+    ) => {
+      for (const frag of frags) {
+        if (isExcludedByName(frag.name)) continue;
+        const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+        zipFolder.file(buildFilename(frag.name), content);
+      }
+    };
+
+    if (fragsB.length > 0) {
+      addFragsToZip(fragsA, root.folder("RowA")!);
+      addFragsToZip(fragsB, root.folder("RowB")!);
+    } else {
+      addFragsToZip(fragsA, root);
     }
+
     const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -514,7 +542,16 @@ export default function App() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, [alignment, excludedRows, cutPositions, fragmentNames, buildFastaForColumns, downloadText]);
+  }, [
+    alignment,
+    excludedRows,
+    cutPositions,
+    fragmentNames,
+    cutPositionsB,
+    fragmentNamesB,
+    showRowB,
+    buildFastaForColumns,
+  ]);
 
   // Remove / restore currently selected rows
   const handleRemoveSelectedRows = useCallback(() => {
@@ -598,10 +635,10 @@ export default function App() {
             fragmentNames={fragmentNames}
             onCutToggle={handleCutToggle}
             onFragmentRenamed={handleFragmentRenamed}
-            cutPositionsB={cutPositionsB}
-            fragmentNamesB={fragmentNamesB}
-            onCutToggleB={handleCutToggleB}
-            onFragmentRenamedB={handleFragmentRenamedB}
+            cutPositionsB={showRowB ? cutPositionsB : undefined}
+            fragmentNamesB={showRowB ? fragmentNamesB : undefined}
+            onCutToggleB={showRowB ? handleCutToggleB : undefined}
+            onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
             activeLayer={activeLayer}
             onRowClick={handleSequenceSelect}
             onRowShiftClick={handleRowShiftClick}
@@ -631,6 +668,7 @@ export default function App() {
     fragmentNames,
     cutPositionsB,
     fragmentNamesB,
+    showRowB,
     activeLayer,
     handleCutToggle,
     handleCutToggleB,
@@ -837,19 +875,44 @@ export default function App() {
                     <button
                       className={`button-link toolbar-btn layer-btn${activeLayer === "A" ? " layer-btn-active" : ""}`}
                       type="button"
-                      title="Edit Layer A (primary cut row)"
+                      title="Edit Row A (primary cut row)"
                       onClick={() => setActiveLayer("A")}
                     >
                       Row A
                     </button>
-                    <button
-                      className={`button-link toolbar-btn layer-btn${activeLayer === "B" ? " layer-btn-active" : ""}`}
-                      type="button"
-                      title="Edit Layer B (secondary overlapping cut row)"
-                      onClick={() => setActiveLayer("B")}
-                    >
-                      Row B
-                    </button>
+                    {showRowB ? (
+                      <>
+                        <button
+                          className={`button-link toolbar-btn layer-btn${activeLayer === "B" ? " layer-btn-active layer-btn-active-b" : ""}`}
+                          type="button"
+                          title="Edit Row B (secondary overlapping cut row)"
+                          onClick={() => setActiveLayer("B")}
+                        >
+                          Row B
+                        </button>
+                        <button
+                          className="button-link toolbar-btn layer-btn-remove"
+                          type="button"
+                          title="Remove Row B and clear its cuts"
+                          onClick={() => {
+                            setShowRowB(false);
+                            setActiveLayer("A");
+                            dispatchEdit({ type: "RESET_LAYER_B" });
+                          }}
+                        >
+                          ✕ B
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="button-link toolbar-btn layer-btn-add"
+                        type="button"
+                        title="Add a second overlapping cut row (Row B)"
+                        onClick={() => { setShowRowB(true); setActiveLayer("B"); }}
+                      >
+                        + Row B
+                      </button>
+                    )}
                   </>
                 )}
 
@@ -914,6 +977,7 @@ export default function App() {
     canUndo,
     canRedo,
     activeLayer,
+    showRowB,
     showDetailAnnotations,
     handleSave,
     handleExportFragments,
@@ -1023,12 +1087,14 @@ export default function App() {
           setMotifQueryRef={triggerSetMotifQuery}
           cutPositions={cutPositions}
           fragmentNames={fragmentNames}
-          cutPositionsB={cutPositionsB}
-          fragmentNamesB={fragmentNamesB}
+          cutPositionsB={showRowB ? cutPositionsB : undefined}
+          fragmentNamesB={showRowB ? fragmentNamesB : undefined}
+          onCutToggle={handleCutToggle}
+          onCutToggleB={showRowB ? handleCutToggleB : undefined}
           numColumns={alignment.getSequenceLength()}
           onFragmentSelect={handleFragmentSelect}
           onFragmentRenamed={handleFragmentRenamed}
-          onFragmentRenamedB={handleFragmentRenamedB}
+          onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
         />
       )}
 
