@@ -18,10 +18,17 @@ import JSZip from "jszip";
 // ──────────────────────────────────────────────────────────────────────────────
 // Edit-history reducer (cut positions, fragment names, excluded rows)
 // ──────────────────────────────────────────────────────────────────────────────
+/** Which cut-row layer is currently active for click interactions. */
+export type CutLayerId = "A" | "B";
+
 interface IEditSnapshot {
+  /** Layer A cut positions (the original / primary row). */
   cutPositions: number[];
   /** Keys are cut-column strings (e.g. "42") or "end" for the last fragment. */
   fragmentNames: Record<string, string>;
+  /** Layer B cut positions (the second, overlapping row). */
+  cutPositionsB: number[];
+  fragmentNamesB: Record<string, string>;
   excludedRows: number[];
 }
 interface IEditHistory {
@@ -30,11 +37,12 @@ interface IEditHistory {
   future: IEditSnapshot[];
 }
 type EditAction =
-  | { type: "TOGGLE_CUT"; afterCol: number }
-  | { type: "RENAME_FRAGMENT"; cutKey: string; name: string }
+  | { type: "TOGGLE_CUT"; afterCol: number; layer: CutLayerId }
+  | { type: "RENAME_FRAGMENT"; cutKey: string; name: string; layer: CutLayerId }
   | { type: "TOGGLE_ROW_EXCLUDED"; rowIdx: number }
   | { type: "UNDO" }
-  | { type: "REDO" };
+  | { type: "REDO" }
+  | { type: "RESET" };
 
 function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
   const applyPresent = (next: IEditSnapshot): IEditHistory => ({
@@ -44,6 +52,13 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
   });
   switch (action.type) {
     case "TOGGLE_CUT": {
+      if (action.layer === "B") {
+        const prev = state.present.cutPositionsB;
+        const next = prev.includes(action.afterCol)
+          ? prev.filter((c) => c !== action.afterCol)
+          : [...prev, action.afterCol];
+        return applyPresent({ ...state.present, cutPositionsB: next });
+      }
       const prev = state.present.cutPositions;
       const next = prev.includes(action.afterCol)
         ? prev.filter((c) => c !== action.afterCol)
@@ -51,6 +66,10 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
       return applyPresent({ ...state.present, cutPositions: next });
     }
     case "RENAME_FRAGMENT": {
+      if (action.layer === "B") {
+        const names = { ...state.present.fragmentNamesB, [action.cutKey]: action.name };
+        return applyPresent({ ...state.present, fragmentNamesB: names });
+      }
       const names = { ...state.present.fragmentNames, [action.cutKey]: action.name };
       return applyPresent({ ...state.present, fragmentNames: names });
     }
@@ -75,11 +94,19 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
         present: state.future[0],
         future: state.future.slice(1),
       };
+    case "RESET":
+      return initialEditHistory;
   }
 }
 const initialEditHistory: IEditHistory = {
   past: [],
-  present: { cutPositions: [], fragmentNames: {}, excludedRows: [] },
+  present: {
+    cutPositions: [],
+    fragmentNames: {},
+    cutPositionsB: [],
+    fragmentNamesB: {},
+    excludedRows: [],
+  },
   future: [],
 };
 
@@ -125,24 +152,12 @@ export default function App() {
 
   // Edit history (cuts, fragment names, excluded rows)
   const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
-  const { cutPositions, fragmentNames, excludedRows } = editHistory.present;
+  const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows } = editHistory.present;
   const canUndo = editHistory.past.length > 0;
   const canRedo = editHistory.future.length > 0;
 
-  const handleCutToggle = useCallback((afterCol: number) => {
-    dispatchEdit({ type: "TOGGLE_CUT", afterCol });
-  }, []);
-
-  const handleFragmentRenamed = useCallback((cutKey: string, name: string) => {
-    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name });
-  }, []);
-
-  const handleToggleRowExcluded = useCallback((rowIdx: number) => {
-    dispatchEdit({ type: "TOGGLE_ROW_EXCLUDED", rowIdx });
-  }, []);
-
-  const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
-  const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
+  /** Which cut-row layer receives click interactions. */
+  const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
 
   const hideSettingsFn = useCallback(() => {
     setState({
@@ -174,6 +189,39 @@ export default function App() {
   } = settings.currentlySelectedProperties;
 
   //const colorScheme = aaColorScheme;
+
+  // When a new alignment is loaded its object reference changes — reset all
+  // edits (cuts, fragment names, excluded rows) so nothing carries over.
+  const prevAlignmentRef = React.useRef<typeof alignment>(undefined);
+  useEffect(() => {
+    if (alignment && alignment !== prevAlignmentRef.current) {
+      dispatchEdit({ type: "RESET" });
+    }
+    prevAlignmentRef.current = alignment;
+  }, [alignment]);
+
+  const handleCutToggle = useCallback((afterCol: number) => {
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol, layer: activeLayer });
+  }, [activeLayer]);
+
+  const handleCutToggleB = useCallback((afterCol: number) => {
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol, layer: "B" });
+  }, []);
+
+  const handleFragmentRenamed = useCallback((cutKey: string, name: string) => {
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
+  }, []);
+
+  const handleFragmentRenamedB = useCallback((cutKey: string, name: string) => {
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
+  }, []);
+
+  const handleToggleRowExcluded = useCallback((rowIdx: number) => {
+    dispatchEdit({ type: "TOGGLE_ROW_EXCLUDED", rowIdx });
+  }, []);
+
+  const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
+  const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
 
   // ── Display alignment: filter out excluded rows ────────────────────────────
   const { displayAlignment, origToDisplayIdx } = useMemo(() => {
@@ -550,6 +598,11 @@ export default function App() {
             fragmentNames={fragmentNames}
             onCutToggle={handleCutToggle}
             onFragmentRenamed={handleFragmentRenamed}
+            cutPositionsB={cutPositionsB}
+            fragmentNamesB={fragmentNamesB}
+            onCutToggleB={handleCutToggleB}
+            onFragmentRenamedB={handleFragmentRenamedB}
+            activeLayer={activeLayer}
             onRowClick={handleSequenceSelect}
             onRowShiftClick={handleRowShiftClick}
             onRowDoubleClick={(seqIdx: number) => setPendingRemoveRow(seqIdx)}
@@ -576,8 +629,13 @@ export default function App() {
     zoomLevel,
     cutPositions,
     fragmentNames,
+    cutPositionsB,
+    fragmentNamesB,
+    activeLayer,
     handleCutToggle,
+    handleCutToggleB,
     handleFragmentRenamed,
+    handleFragmentRenamedB,
     handleSequenceSelect,
     handleRowShiftClick,
     handleTextSelected,
@@ -705,13 +763,18 @@ export default function App() {
                   id="search-button"
                   className="search-button button-link"
                   type="button"
-                  title="Show Search"
+                  title="Open MSA file"
                   onClick={() => {
-                    if (triggerShowSearch.current) triggerShowSearch.current();
+                    // The AlignmentFileLoader in the settings panel renders a
+                    // hidden <input type="file" id="file-loader">. Clicking it
+                    // programmatically opens the OS file picker without needing
+                    // to duplicate any loading logic here.
+                    const fileInput = document.getElementById("file-loader") as HTMLInputElement | null;
+                    fileInput?.click();
                   }}
                 >
                   <img
-                    alt="Show Search"
+                    alt="Open MSA file"
                     width="16"
                     height="16"
                     src={`${process.env.PUBLIC_URL}/search.svg`}
@@ -766,6 +829,29 @@ export default function App() {
                 >
                   &#9986; Export
                 </button>
+
+                {alignment && (
+                  <>
+                    <span className="toolbar-separator" />
+                    <span className="toolbar-label">Active row:</span>
+                    <button
+                      className={`button-link toolbar-btn layer-btn${activeLayer === "A" ? " layer-btn-active" : ""}`}
+                      type="button"
+                      title="Edit Layer A (primary cut row)"
+                      onClick={() => setActiveLayer("A")}
+                    >
+                      Row A
+                    </button>
+                    <button
+                      className={`button-link toolbar-btn layer-btn${activeLayer === "B" ? " layer-btn-active" : ""}`}
+                      type="button"
+                      title="Edit Layer B (secondary overlapping cut row)"
+                      onClick={() => setActiveLayer("B")}
+                    >
+                      Row B
+                    </button>
+                  </>
+                )}
 
                 <span className="toolbar-separator" />
 
@@ -827,6 +913,7 @@ export default function App() {
     excludedRows,
     canUndo,
     canRedo,
+    activeLayer,
     showDetailAnnotations,
     handleSave,
     handleExportFragments,
@@ -936,9 +1023,12 @@ export default function App() {
           setMotifQueryRef={triggerSetMotifQuery}
           cutPositions={cutPositions}
           fragmentNames={fragmentNames}
+          cutPositionsB={cutPositionsB}
+          fragmentNamesB={fragmentNamesB}
           numColumns={alignment.getSequenceLength()}
           onFragmentSelect={handleFragmentSelect}
           onFragmentRenamed={handleFragmentRenamed}
+          onFragmentRenamedB={handleFragmentRenamedB}
         />
       )}
 

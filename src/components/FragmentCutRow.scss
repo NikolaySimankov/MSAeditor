@@ -13,6 +13,7 @@
         pointer-events: none;
     }
 
+    /* ── Layer A colours (default blue / green palette) ── */
     .fcut-bg-even {
         fill: #1565c0;
         /* blue */
@@ -21,6 +22,29 @@
     .fcut-bg-odd {
         fill: #2e7d32;
         /* green */
+    }
+
+    /* ── Layer B colour overrides (purple / teal palette) ── */
+    &.fcut-layer-b {
+        border-top: 2px dashed rgba(255, 255, 255, 0.35);
+
+        .fcut-bg-even.fcut-layer-b {
+            fill: #6a1b9a; /* purple */
+        }
+
+        .fcut-bg-odd.fcut-layer-b {
+            fill: #00695c; /* teal */
+        }
+
+        /* Slightly different cut-line colour so rows are visually distinct */
+        .fcut-line {
+            stroke: #ff6f00;
+        }
+
+        .fcut-scissors,
+        .fcut-remove-hint {
+            fill: #ff6f00;
+        }
     }
 
     /* Placed cut line */

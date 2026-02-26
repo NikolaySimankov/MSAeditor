@@ -460,3 +460,31 @@
     border-radius: 2px;
     transition: width 0.2s ease;
 }
+
+/* ── Dual-layer fragment labels in sidebar ── */
+.frag-layer-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 3px 8px 2px;
+    margin: 6px 0 2px;
+    border-radius: 3px;
+    display: inline-block;
+}
+
+.frag-layer-label-a {
+    background: #1565c020;
+    color: #1565c0;
+    border-left: 3px solid #1565c0;
+}
+
+.frag-layer-label-b {
+    background: #6a1b9a20;
+    color: #6a1b9a;
+    border-left: 3px solid #6a1b9a;
+}
+
+/* Layer B items get a subtle left border to visually distinguish them */
+.fragment-stats-item-b {
+    border-left: 2px solid #6a1b9a30;
+}

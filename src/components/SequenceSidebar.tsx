@@ -46,16 +46,22 @@ export interface ISequenceSidebarProps {
   setMotifQueryRef?: React.MutableRefObject<((query: string) => void) | undefined>;
 
   /* ── Fragment stats panel ── */
-  /** Cut positions (column indices after which a cut is placed, 0-based). */
+  /** Cut positions — Layer A (column indices after which a cut is placed, 0-based). */
   cutPositions?: number[];
-  /** Fragment names keyed by cut-column string or "end". */
+  /** Fragment names keyed by cut-column string or "end" — Layer A. */
   fragmentNames?: Record<string, string>;
+  /** Cut positions — Layer B (overlapping second cut row). */
+  cutPositionsB?: number[];
+  /** Fragment names — Layer B. */
+  fragmentNamesB?: Record<string, string>;
   /** Total number of alignment columns (needed to derive the last fragment boundary). */
   numColumns?: number;
   /** Called when the user clicks a fragment row — parent should scroll MSA to centre on it. */
   onFragmentSelect?: (startCol: number, endCol: number) => void;
-  /** Called when the user double-clicks a fragment row to rename it. */
+  /** Called when the user double-clicks a fragment row to rename it — Layer A. */
   onFragmentRenamed?: (cutKey: string, newName: string) => void;
+  /** Called when the user double-clicks a fragment row to rename it — Layer B. */
+  onFragmentRenamedB?: (cutKey: string, newName: string) => void;
 }
 
 interface IMotifHit {
@@ -176,13 +182,18 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     setMotifQueryRef,
     cutPositions = [],
     fragmentNames = {},
+    cutPositionsB = [],
+    fragmentNamesB = {},
     numColumns,
     onFragmentSelect,
     onFragmentRenamed,
+    onFragmentRenamedB,
   } = props;
 
   const [editingFragKey, setEditingFragKey] = React.useState<string | null>(null);
   const [editingFragName, setEditingFragName] = React.useState<string>("");
+  const [editingFragKeyB, setEditingFragKeyB] = React.useState<string | null>(null);
+  const [editingFragNameB, setEditingFragNameB] = React.useState<string>("");
   const [query, setQuery] = useState("");
   const [idQuery, setIdQuery] = useState("");
   const [selectedStartPos, setSelectedStartPos] = useState<number | null>(null);
@@ -307,12 +318,15 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
   );
 
   // ── Fragment stats ──────────────────────────────────────────────────────────
-  const fragmentStats = useMemo(() => {
+  /** Build fragment stats for an arbitrary (cuts, names) pair. */
+  const buildFragmentStats = useCallback((
+    cuts: number[],
+    names: Record<string, string>
+  ) => {
     const totalCols = numColumns ?? alignment.getSequenceLength();
-    if (cutPositions.length === 0) return [];
+    if (cuts.length === 0) return [];
 
-    // Build fragment boundaries (same logic as FragmentCutRow)
-    const sortedCuts = [...new Set(cutPositions)].sort((a, b) => a - b);
+    const sortedCuts = [...new Set(cuts)].sort((a, b) => a - b);
     const frags: Array<{ cutKey: string; name: string; startCol: number; endCol: number }> = [];
     let start = 0;
     let fragNum = 1;
@@ -321,7 +335,7 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
         const cutKey = String(cut);
         frags.push({
           cutKey,
-          name: fragmentNames[cutKey] ?? `Fragment ${fragNum}`,
+          name: names[cutKey] ?? `Fragment ${fragNum}`,
           startCol: start,
           endCol: cut,
         });
@@ -331,17 +345,14 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     }
     frags.push({
       cutKey: "end",
-      name: fragmentNames["end"] ?? `Fragment ${fragNum}`,
+      name: names["end"] ?? `Fragment ${fragNum}`,
       startCol: start,
       endCol: totalCols - 1,
     });
 
-    // Compute conservation = average of per-column max-residue-frequency
     const seqLen = alignment.getSequenceLength();
     const lettersSorted = alignment.getAllUpperAlphaLettersInAlignmentSorted();
     const plc = alignment.getPositionalLetterCounts(false, lettersSorted);
-
-    // Per-column max frequency (cached once)
     const colMaxFreq: number[] = new Array(seqLen).fill(0);
     for (let p = 0; p < seqLen; p++) {
       const lc = plc.get(p) ?? {};
@@ -357,13 +368,21 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     return frags.map((frag) => {
       let sum = 0;
       const len = frag.endCol - frag.startCol + 1;
-      for (let c = frag.startCol; c <= frag.endCol; c++) {
-        sum += colMaxFreq[c] ?? 0;
-      }
+      for (let c = frag.startCol; c <= frag.endCol; c++) sum += colMaxFreq[c] ?? 0;
       const conservation = len > 0 ? sum / len : 0;
       return { ...frag, width: len, conservation };
     });
-  }, [alignment, cutPositions, fragmentNames, numColumns]);
+  }, [alignment, numColumns]);
+
+  const fragmentStats = useMemo(
+    () => buildFragmentStats(cutPositions, fragmentNames),
+    [buildFragmentStats, cutPositions, fragmentNames]
+  );
+
+  const fragmentStatsB = useMemo(
+    () => buildFragmentStats(cutPositionsB, fragmentNamesB),
+    [buildFragmentStats, cutPositionsB, fragmentNamesB]
+  );
 
   const commitFragRename = useCallback(() => {
     if (editingFragKey !== null && onFragmentRenamed) {
@@ -371,6 +390,13 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     }
     setEditingFragKey(null);
   }, [editingFragKey, editingFragName, onFragmentRenamed]);
+
+  const commitFragRenameB = useCallback(() => {
+    if (editingFragKeyB !== null && onFragmentRenamedB) {
+      onFragmentRenamedB(editingFragKeyB, editingFragNameB);
+    }
+    setEditingFragKeyB(null);
+  }, [editingFragKeyB, editingFragNameB, onFragmentRenamedB]);
 
   const fragConservationColor = (c: number) => {
     // 0 → red, 1 → green (same palette as motif freq)
@@ -550,99 +576,178 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
       </div>
 
       {/* ---- Fragment Stats ---- */}
-      {fragmentStats.length > 0 && (
+      {(fragmentStats.length > 0 || fragmentStatsB.length > 0) && (
         <>
           <div className="sequence-sidebar-section-label">
             Fragments
             <span className="frag-panel-hint"> — click to focus · double-click to rename</span>
           </div>
-          <div className="fragment-stats-list">
-            {fragmentStats.map((frag) => {
-              const isExcluded = frag.name.trim().toUpperCase() === "X";
-              const isEditing = editingFragKey === frag.cutKey;
-              return (
-                <div
-                  key={frag.cutKey}
-                  className={`fragment-stats-item${isExcluded ? " frag-excluded" : ""}`}
-                  title={
-                    isExcluded
-                      ? "This fragment is named X and will not be exported"
-                      : `Cols ${frag.startCol + 1}–${frag.endCol + 1} · click to focus · double-click to rename`
-                  }
-                  onClick={() => {
-                    if (!isEditing) onFragmentSelect?.(frag.startCol, frag.endCol);
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    setEditingFragKey(frag.cutKey);
-                    setEditingFragName(frag.name);
-                  }}
-                >
-                  {/* Colour swatch */}
-                  <div
-                    className="frag-swatch"
-                    style={{
-                      background: isExcluded
-                        ? "#aaa"
-                        : fragmentStats.indexOf(frag) % 2 === 0
-                        ? "#1565c0"
-                        : "#2e7d32",
-                    }}
-                  />
 
-                  <div className="frag-info">
-                    {/* Name row */}
-                    <div className="frag-name-row">
-                      {isEditing ? (
-                        <input
-                          className="frag-name-input"
-                          value={editingFragName}
-                          autoFocus
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setEditingFragName(e.target.value)}
-                          onBlur={commitFragRename}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === "Escape") commitFragRename();
-                          }}
-                        />
-                      ) : (
-                        <span className={`frag-name${isExcluded ? " frag-name-excluded" : ""}`}>
-                          {frag.name}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Stats row */}
-                    <div className="frag-stats-row">
-                      <span className="frag-stat">
-                        cols {frag.startCol + 1}–{frag.endCol + 1}
-                      </span>
-                      <span className="frag-stat-sep">·</span>
-                      <span className="frag-stat">{frag.width} residues</span>
-                      <span className="frag-stat-sep">·</span>
-                      <span
-                        className="frag-stat frag-conservation"
-                        style={{ color: fragConservationColor(frag.conservation) }}
-                      >
-                        {(frag.conservation * 100).toFixed(0)}% conserved
-                      </span>
-                    </div>
-
-                    {/* Conservation bar */}
-                    <div className="frag-bar-track">
+          {/* ── Layer A ── */}
+          {fragmentStats.length > 0 && (
+            <>
+              <div className="frag-layer-label frag-layer-label-a">▶ Row A</div>
+              <div className="fragment-stats-list">
+                {fragmentStats.map((frag) => {
+                  const isExcluded = frag.name.trim().toUpperCase() === "X";
+                  const isEditing = editingFragKey === frag.cutKey;
+                  return (
+                    <div
+                      key={frag.cutKey}
+                      className={`fragment-stats-item${isExcluded ? " frag-excluded" : ""}`}
+                      title={
+                        isExcluded
+                          ? "This fragment is named X and will not be exported"
+                          : `Cols ${frag.startCol + 1}–${frag.endCol + 1} · click to focus · double-click to rename`
+                      }
+                      onClick={() => { if (!isEditing) onFragmentSelect?.(frag.startCol, frag.endCol); }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingFragKey(frag.cutKey);
+                        setEditingFragName(frag.name);
+                      }}
+                    >
                       <div
-                        className="frag-bar-fill"
+                        className="frag-swatch"
                         style={{
-                          width: `${(frag.conservation * 100).toFixed(1)}%`,
-                          background: fragConservationColor(frag.conservation),
+                          background: isExcluded
+                            ? "#aaa"
+                            : fragmentStats.indexOf(frag) % 2 === 0
+                            ? "#1565c0"
+                            : "#2e7d32",
                         }}
                       />
+                      <div className="frag-info">
+                        <div className="frag-name-row">
+                          {isEditing ? (
+                            <input
+                              className="frag-name-input"
+                              value={editingFragName}
+                              autoFocus
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingFragName(e.target.value)}
+                              onBlur={commitFragRename}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "Escape") commitFragRename();
+                              }}
+                            />
+                          ) : (
+                            <span className={`frag-name${isExcluded ? " frag-name-excluded" : ""}`}>
+                              {frag.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="frag-stats-row">
+                          <span className="frag-stat">cols {frag.startCol + 1}–{frag.endCol + 1}</span>
+                          <span className="frag-stat-sep">·</span>
+                          <span className="frag-stat">{frag.width} residues</span>
+                          <span className="frag-stat-sep">·</span>
+                          <span
+                            className="frag-stat frag-conservation"
+                            style={{ color: fragConservationColor(frag.conservation) }}
+                          >
+                            {(frag.conservation * 100).toFixed(0)}% conserved
+                          </span>
+                        </div>
+                        <div className="frag-bar-track">
+                          <div
+                            className="frag-bar-fill"
+                            style={{
+                              width: `${(frag.conservation * 100).toFixed(1)}%`,
+                              background: fragConservationColor(frag.conservation),
+                            }}
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* ── Layer B ── */}
+          {fragmentStatsB.length > 0 && (
+            <>
+              <div className="frag-layer-label frag-layer-label-b">▶ Row B</div>
+              <div className="fragment-stats-list fragment-stats-list-b">
+                {fragmentStatsB.map((frag) => {
+                  const isExcluded = frag.name.trim().toUpperCase() === "X";
+                  const isEditing = editingFragKeyB === frag.cutKey;
+                  return (
+                    <div
+                      key={frag.cutKey}
+                      className={`fragment-stats-item fragment-stats-item-b${isExcluded ? " frag-excluded" : ""}`}
+                      title={
+                        isExcluded
+                          ? "This fragment is named X and will not be exported"
+                          : `Cols ${frag.startCol + 1}–${frag.endCol + 1} · click to focus · double-click to rename`
+                      }
+                      onClick={() => { if (!isEditing) onFragmentSelect?.(frag.startCol, frag.endCol); }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingFragKeyB(frag.cutKey);
+                        setEditingFragNameB(frag.name);
+                      }}
+                    >
+                      <div
+                        className="frag-swatch"
+                        style={{
+                          background: isExcluded
+                            ? "#aaa"
+                            : fragmentStatsB.indexOf(frag) % 2 === 0
+                            ? "#6a1b9a"   /* purple — matches Layer B cut row */
+                            : "#00695c",  /* teal */
+                        }}
+                      />
+                      <div className="frag-info">
+                        <div className="frag-name-row">
+                          {isEditing ? (
+                            <input
+                              className="frag-name-input"
+                              value={editingFragNameB}
+                              autoFocus
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingFragNameB(e.target.value)}
+                              onBlur={commitFragRenameB}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "Escape") commitFragRenameB();
+                              }}
+                            />
+                          ) : (
+                            <span className={`frag-name${isExcluded ? " frag-name-excluded" : ""}`}>
+                              {frag.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="frag-stats-row">
+                          <span className="frag-stat">cols {frag.startCol + 1}–{frag.endCol + 1}</span>
+                          <span className="frag-stat-sep">·</span>
+                          <span className="frag-stat">{frag.width} residues</span>
+                          <span className="frag-stat-sep">·</span>
+                          <span
+                            className="frag-stat frag-conservation"
+                            style={{ color: fragConservationColor(frag.conservation) }}
+                          >
+                            {(frag.conservation * 100).toFixed(0)}% conserved
+                          </span>
+                        </div>
+                        <div className="frag-bar-track">
+                          <div
+                            className="frag-bar-fill frag-bar-fill-b"
+                            style={{
+                              width: `${(frag.conservation * 100).toFixed(1)}%`,
+                              background: fragConservationColor(frag.conservation),
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

@@ -67,7 +67,7 @@ export type IAlignmentViewerProps = {
     posIdxEnd: number
   }) => void;
 
-  /* Fragment cutting */
+  /* Fragment cutting — Layer A (primary row) */
   cutPositions?: number[];
   /**
    * Names keyed by cut boundary (cut-column string) or "end" for the last
@@ -76,6 +76,15 @@ export type IAlignmentViewerProps = {
   fragmentNames?: Record<string, string>;
   onCutToggle?: (afterCol: number) => void;
   onFragmentRenamed?: (cutKey: string, newName: string) => void;
+
+  /* Fragment cutting — Layer B (secondary overlapping row) */
+  cutPositionsB?: number[];
+  fragmentNamesB?: Record<string, string>;
+  onCutToggleB?: (afterCol: number) => void;
+  onFragmentRenamedB?: (cutKey: string, newName: string) => void;
+
+  /** Which layer is currently active (drives cursor on the click overlay). */
+  activeLayer?: "A" | "B";
 
   /* Row interaction on index column */
   onRowClick?: (seqIdx: number) => void;
@@ -210,6 +219,11 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     fragmentNames = {} as Record<string, string>,
     onCutToggle,
     onFragmentRenamed,
+    cutPositionsB = [] as number[],
+    fragmentNamesB = {} as Record<string, string>,
+    onCutToggleB,
+    onFragmentRenamedB,
+    activeLayer = "A" as "A" | "B",
     onRowClick,
     onRowShiftClick,
     onRowDoubleClick,
@@ -383,10 +397,11 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     handleMouseStoppedHoveringVert
   ]);
 
-  //logos – click on the logo row to toggle a fragment cut
+  //logos – click on the logo row to toggle a fragment cut on the active layer
   const handleLogoClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!onCutToggle) return;
+      const handler = activeLayer === "B" ? onCutToggleB : onCutToggle;
+      if (!handler) return;
       // Get the current horizontal scroll offset from Redux
       const virtId = `x_viewport_virtualization_${alignmentUUID}`;
       const virtState = reduxStore.getState().virtualizations[virtId];
@@ -396,9 +411,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
       const xInContainer = e.clientX - rect.left;
       const col = Math.floor((xInContainer + scrollOffsetPx) / residueWidth);
       const afterCol = Math.min(Math.max(0, col), alignment.getSequenceLength() - 2);
-      onCutToggle(afterCol);
+      handler(afterCol);
     },
-    [onCutToggle, residueWidth, alignment, alignmentUUID]
+    [activeLayer, onCutToggle, onCutToggleB, residueWidth, alignment, alignmentUUID]
   );
 
   const renderedSequenceLogo = useMemo(() => {
@@ -561,35 +576,83 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     singleLineHeight
   ]);
 
-  //fragment cut row
+  //fragment cut row(s) — Layer A and optional Layer B, stacked vertically
   const cutRowHeightPx = Math.max(singleLineHeight, 20) * 2;
+  const hasCutRows = showFragmentCutRow && (!!onCutToggle || !!onCutToggleB) && (!!onFragmentRenamed || !!onFragmentRenamedB);
   const renderedFragmentCutRow: IMetadataContentAndHeight | undefined = useMemo(() => {
-    if (!showFragmentCutRow || !onCutToggle || !onFragmentRenamed) return undefined;
+    if (!hasCutRows) return undefined;
+
+    const rowA = (onCutToggle && onFragmentRenamed) ? (
+      <FragmentCutRow
+        numColumns={alignment.getSequenceLength()}
+        residueWidth={residueWidth}
+        rowHeightPx={cutRowHeightPx}
+        cutPositions={cutPositions}
+        fragmentNames={fragmentNames}
+        horizontalVirtualization={xViewportResponderVirtualization}
+        onFragmentRenamed={onFragmentRenamed}
+        layerId="A"
+      />
+    ) : null;
+
+    const rowB = (onCutToggleB && onFragmentRenamedB) ? (
+      <FragmentCutRow
+        numColumns={alignment.getSequenceLength()}
+        residueWidth={residueWidth}
+        rowHeightPx={cutRowHeightPx}
+        cutPositions={cutPositionsB}
+        fragmentNames={fragmentNamesB}
+        horizontalVirtualization={xViewportResponderVirtualization}
+        onFragmentRenamed={onFragmentRenamedB}
+        layerId="B"
+      />
+    ) : null;
+
+    const totalRows = (rowA ? 1 : 0) + (rowB ? 1 : 0);
     return {
-      metadata: "Cuts",
+      metadata: totalRows > 1 ? "Cuts\nA / B" : "Cuts",
       content: (
-        <FragmentCutRow
-          numColumns={alignment.getSequenceLength()}
-          residueWidth={residueWidth}
-          rowHeightPx={cutRowHeightPx}
-          cutPositions={cutPositions}
-          fragmentNames={fragmentNames}
-          horizontalVirtualization={xViewportResponderVirtualization}
-          onFragmentRenamed={onFragmentRenamed}
-        />
+        <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
+          {rowA && (
+            <div style={{
+              position: "relative",
+              height: cutRowHeightPx,
+              minHeight: cutRowHeightPx,
+              flexShrink: 0,
+              overflow: "hidden",
+            }}>
+              {rowA}
+            </div>
+          )}
+          {rowB && (
+            <div style={{
+              position: "relative",
+              height: cutRowHeightPx,
+              minHeight: cutRowHeightPx,
+              flexShrink: 0,
+              overflow: "hidden",
+            }}>
+              {rowB}
+            </div>
+          )}
+        </div>
       ),
-      heightPx: cutRowHeightPx,
+      heightPx: cutRowHeightPx * totalRows,
     };
   }, [
-    showFragmentCutRow,
+    hasCutRows,
     alignment,
     residueWidth,
     cutRowHeightPx,
     cutPositions,
     fragmentNames,
+    cutPositionsB,
+    fragmentNamesB,
     xViewportResponderVirtualization,
     onCutToggle,
     onFragmentRenamed,
+    onCutToggleB,
+    onFragmentRenamedB,
   ]);
 
   const closeSearch = useCallback(() => {
@@ -776,7 +839,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
           showLogoPlot={showLogo}
           showQuery={showQuery}
           showConsensus={showConsensus}
-          showFragmentCutRow={showFragmentCutRow && !!onCutToggle && !!onFragmentRenamed}
+          showFragmentCutRow={hasCutRows}
           metadataSizing={showDetailAnnotations ? metadataSizing : {
             type: "fixed-width",
             width: 50,

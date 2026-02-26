@@ -46,6 +46,8 @@ export interface IFragmentCutRowProps {
   fragmentNames: Record<string, string>;
   horizontalVirtualization: IControllerRole | IResponderRole;
   onFragmentRenamed: (cutKey: string, newName: string) => void;
+  /** Visual identity of this row — drives colour palette and border. */
+  layerId?: "A" | "B";
 }
 
 export function FragmentCutRow(props: IFragmentCutRowProps) {
@@ -57,6 +59,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
     fragmentNames,
     horizontalVirtualization,
     onFragmentRenamed,
+    layerId = "A",
   } = props;
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -116,7 +119,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
         y={0}
         width={(frag.endCol - frag.startCol + 1) * residueWidth}
         height={rowHeightPx}
-        className={`fcut-bg ${idx % 2 === 0 ? "fcut-bg-even" : "fcut-bg-odd"}`}
+        className={`fcut-bg ${idx % 2 === 0 ? "fcut-bg-even" : "fcut-bg-odd"} fcut-layer-${layerId.toLowerCase()}`}
       />
     ));
 
@@ -229,7 +232,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
   const getContent = useCallback(
     (_params: IVirtualizedHorizontalContents) => (
       <div
-        className="fragment-cut-row-inner"
+        className={`fragment-cut-row-inner fcut-layer-${layerId.toLowerCase()}`}
         style={{ position: "relative", width: totalWidth, height: rowHeightPx }}
       >
         {svgEl}
