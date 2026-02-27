@@ -1,0 +1,156 @@
+.x-residue-overlay {
+  user-select: none;
+}
+
+/* ── Bold X label rendered over the canvas ─────────────────────────────────── */
+.x-bold-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: monospace;
+  font-weight: 900;
+  font-size: 0.85em;
+  color: #000;
+  pointer-events: none;
+  text-shadow:
+    -1px -1px 0 rgba(255,255,255,0.7),
+     1px -1px 0 rgba(255,255,255,0.7),
+    -1px  1px 0 rgba(255,255,255,0.7),
+     1px  1px 0 rgba(255,255,255,0.7);
+}
+
+/* ── Hover highlight ─────────────────────────────────────────────────────────  */
+.x-hover-highlight {
+  box-sizing: border-box;
+  border: 2px solid #f57c00;
+  border-radius: 2px;
+  background: rgba(255, 160, 0, 0.22);
+  animation: x-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes x-pulse {
+  0%, 100% { border-color: #f57c00; background: rgba(255, 160, 0, 0.22); }
+  50%       { border-color: #e65100; background: rgba(255, 100, 0, 0.32); }
+}
+
+.x-hover-tooltip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #37474f;
+  color: #fff;
+  font-size: 11px;
+  font-family: sans-serif;
+  padding: 3px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: #37474f;
+  }
+}
+
+/* ── Replacement popup ───────────────────────────────────────────────────────  */
+.x-popup {
+  min-width: 210px;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+  font-family: sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+  z-index: 100;
+}
+
+.x-popup-title {
+  padding: 7px 12px 5px;
+  font-weight: 600;
+  font-size: 12px;
+  color: #555;
+  border-bottom: 1px solid #eee;
+  background: #f9f9f9;
+}
+
+.x-popup-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+
+  & + & { border-top: 1px solid #f0f0f0; }
+  &:hover { background: #f0f4ff; }
+}
+
+.x-popup-btn-closest {
+  &:hover { background: #fff8e1; }
+}
+
+.x-popup-btn-consensus {
+  border-top: 1px solid #f0f0f0;
+  &:hover { background: #e8f5e9; }
+}
+
+.x-popup-residue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  background: #1565c0;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  font-family: monospace;
+  border-radius: 4px;
+  flex-shrink: 0;
+
+  .x-popup-btn-closest &   { background: #e65100; }
+  .x-popup-btn-consensus & { background: #2e7d32; }
+}
+
+.x-popup-label {
+  font-size: 12px;
+  color: #444;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+.x-popup-none {
+  padding: 7px 12px;
+  color: #999;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.x-popup-cancel {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  border-top: 1px solid #eee;
+  background: #fafafa;
+  color: #888;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+
+  &:hover { background: #f0f0f0; color: #555; }
+}

@@ -48,6 +48,7 @@ import { MSABlocksAndLetters } from "./msa-blocks-and-letters/MSABlocksAndLetter
 import { getCachedCanvasGenerators } from "./msa-blocks-and-letters/MSABlockGenerator";
 import { AlignmentSpreadsheet, IAlignmentSpreadsheetProps } from "./alignment-metadata/AlignmentSpreadsheetHook";
 import { FragmentCutRow } from "./FragmentCutRow";
+import { XResidueOverlay } from "./XResidueOverlay";
 
 
 //
@@ -93,6 +94,14 @@ export type IAlignmentViewerProps = {
 
   /* Text selection in MSA → motif search */
   onTextSelected?: (text: string) => void;
+
+  /**
+   * Called when the user picks a replacement for an X residue via the overlay popup.
+   * `origRowIdx` = original (pre-sort) sequence index in the *display* alignment
+   *   (already excluding removed rows + gap-stripped).
+   * `displayCol` = column index in the display alignment.
+   */
+  onReplaceX?: (origRowIdx: number, displayCol: number, newResidue: string) => void;
 
   /** When true, show %Identity and ID annotation columns alongside the index. */
   showDetailAnnotations?: boolean;
@@ -228,6 +237,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     onRowShiftClick,
     onRowDoubleClick,
     onTextSelected,
+    onReplaceX,
     showDetailAnnotations = true,
   } = props;
 
@@ -358,6 +368,16 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
       .map((iseq) => iseq.sequence)
   }, [alignment, sortBy]);
 
+  // Original-row-index for each sorted display row (from __origRowIdx__ annotation,
+  // falls back to sequential index when no rows have been excluded).
+  const sortedOrigIndices = useMemo(() => {
+    return alignment.getSequences(sortBy ? sortBy : defaultProps.sortBy)
+      .map((seq, idx) => {
+        const orig = seq.annotations["__origRowIdx__"];
+        return typeof orig === "number" ? orig : idx;
+      });
+  }, [alignment, sortBy]);
+
   const sequenceAnnotations = useMemo(() => {
     return alignment.getSequences(
       sortBy ? sortBy : defaultProps.sortBy
@@ -375,10 +395,13 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     content: React.JSX.Element,
     horizContent?: boolean,
     vertContent?: boolean,
-    className?: string
+    className?: string,
+    positionRelative?: boolean,
   }) => {
     return (
-      <div className={props.className}
+      <div
+        className={props.className}
+        style={props.positionRelative ? { position: "relative", width: "100%", height: "100%" } : undefined}
         onMouseEnter={() => {
           if (props.horizContent) handleMouseHoveringHoriz();
           if (props.vertContent) handleMouseHoveringVert();
@@ -873,43 +896,58 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
             content: attachEventHorizListeners({
               horizContent: true,
               vertContent: true,
+              positionRelative: true,
               content: (
-                <MSABlocksAndLetters
-                  canvasGenerator={
-                    canvasGenerators.primaryViewportApp
-                  }
-                  sequenceSet={"alignment"}
-                  alignment={alignment}
-                  sortBy={sortBy}
-                  vertVirtualization={yViewportControllerVirtualization}
-                  horizVirtualization={xViewportControllerVirtualization}
-                  highlightPositionalMatches={highlightPositionalMatches}
-                  highlightColumnRange={highlightColumnRange}
-                  highlightRows={highlightRows}
-                  rowTooltips={rowTooltips}
-                  alignmentType={alignmentType}
-                  aaColorScheme={aaColorScheme}
-                  positionsToStyle={positionsToStyle}
-                  residueColoring={residueColoring}
-                  fontSize={fontSize}
-                  residueHeight={residueHeight}
-                  residueWidth={residueWidth}
-                  verticalScrollbar={
-                    mouseHoveringVerticalContent
-                      ? ScrollbarOptions.AlwaysOnWhenOverflowed
-                      : ScrollbarOptions.OnHoverWhenOverflowed
-                  }
-                  horizontalScrollbar={
-                    mouseHoveringHorizontalContent
-                      ? ScrollbarOptions.AlwaysOnWhenOverflowed
-                      : ScrollbarOptions.OnHoverWhenOverflowed
-                  }
-                  matrixRendered={(props) => {
-                    if (mainViewportVisibleChanged) {
-                      mainViewportVisibleChanged(props)
+                <>
+                  <MSABlocksAndLetters
+                    canvasGenerator={
+                      canvasGenerators.primaryViewportApp
                     }
-                  }}
-                ></MSABlocksAndLetters>
+                    sequenceSet={"alignment"}
+                    alignment={alignment}
+                    sortBy={sortBy}
+                    vertVirtualization={yViewportControllerVirtualization}
+                    horizVirtualization={xViewportControllerVirtualization}
+                    highlightPositionalMatches={highlightPositionalMatches}
+                    highlightColumnRange={highlightColumnRange}
+                    highlightRows={highlightRows}
+                    rowTooltips={rowTooltips}
+                    alignmentType={alignmentType}
+                    aaColorScheme={aaColorScheme}
+                    positionsToStyle={positionsToStyle}
+                    residueColoring={residueColoring}
+                    fontSize={fontSize}
+                    residueHeight={residueHeight}
+                    residueWidth={residueWidth}
+                    verticalScrollbar={
+                      mouseHoveringVerticalContent
+                        ? ScrollbarOptions.AlwaysOnWhenOverflowed
+                        : ScrollbarOptions.OnHoverWhenOverflowed
+                    }
+                    horizontalScrollbar={
+                      mouseHoveringHorizontalContent
+                        ? ScrollbarOptions.AlwaysOnWhenOverflowed
+                        : ScrollbarOptions.OnHoverWhenOverflowed
+                    }
+                    matrixRendered={(props) => {
+                      if (mainViewportVisibleChanged) {
+                        mainViewportVisibleChanged(props)
+                      }
+                    }}
+                  ></MSABlocksAndLetters>
+                  {onReplaceX && (
+                    <XResidueOverlay
+                      alignment={alignment}
+                      sortedSequences={sequences}
+                      sortedOrigIndices={sortedOrigIndices}
+                      residueWidth={residueWidth}
+                      residueHeight={residueHeight}
+                      xVirtId={`x_viewport_virtualization_${alignmentUUID}`}
+                      yVirtId={`y_viewport_virtualization_${alignmentUUID}`}
+                      onReplaceX={onReplaceX}
+                    />
+                  )}
+                </>
               )
             })
           }}
