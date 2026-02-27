@@ -23,46 +23,46 @@ import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
 import { reduxStore } from "../redux/ReduxStore";
 import "./XResidueOverlay.scss";
 
+/** A user-applied replacement, keyed in display space (row, col). Exported so parent can own the state. */
+export interface IReplacement {
+  displayRow: number;
+  displayCol: number;
+  residue: string;
+}
+
 export interface IXResidueOverlayProps {
   alignment: Alignment;
-  /** Pre-sorted sequence strings (same order as on screen). */
   sortedSequences: string[];
-  /** Original-alignment row index for each sorted display row. */
   sortedOrigIndices: number[];
-  /** Cell dimensions in pixels — must match the canvas rendering. */
   residueWidth: number;
   residueHeight: number;
-  /** Redux virtualization IDs for scroll offset. */
   xVirtId: string;
   yVirtId: string;
+  /** Replacements applied so far — lifted state owned by AlignmentViewerHook. */
+  replacements: IReplacement[];
+  /** Called when a replacement is applied so the parent can update state. */
+  onReplacementsChange: (next: IReplacement[]) => void;
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface IXCell {
-  cellX: number; // px relative to overlay top-left (viewport coords)
+  cellX: number;
   cellY: number;
   displayRow: number;
   displayCol: number;
 }
 
 interface IMotifPosition {
-  /** Residue from the TARGET sequence at this column (may be gap/X). */
   targetLetter: string;
-  /** Residue from the CLOSEST sequence at this column. */
   closestLetter: string;
-  /** True when both are the same non-gap, non-X letter. */
   isMatch: boolean;
-  /** True when this is the X position being filled. */
   isXPos: boolean;
 }
 
 interface IClosestResult {
-  /** The residue the closest sequence has at the X column. */
   residue: string;
-  /** Per-position data for each column in [col-5 … col+5]. */
   positions: IMotifPosition[];
-  /** Index within `positions` for the X being filled. */
   xPosInWindow: number;
   seqId: string;
 }
@@ -70,13 +70,6 @@ interface IClosestResult {
 interface IPopupState extends IXCell {
   closest: IClosestResult | undefined;
   consensusResidue: string | undefined;
-}
-
-/** Replacement applied by the user, stored locally so the canvas never re-renders. */
-interface IReplacement {
-  displayRow: number;
-  displayCol: number;
-  residue: string;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -149,12 +142,11 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   const {
     alignment, sortedSequences, sortedOrigIndices,
     residueWidth, residueHeight, xVirtId, yVirtId,
+    replacements, onReplacementsChange,
   } = props;
 
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  // Local replacement state — no parent dispatch, canvas never re-renders
-  const [replacements, setReplacements] = useState<IReplacement[]>([]);
   const [hoveredCell, setHoveredCell]   = useState<IXCell | null>(null);
   const [popup, setPopup]               = useState<IPopupState | null>(null);
 
@@ -171,9 +163,6 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
     return unsub;
   }, [xVirtId, yVirtId]);
   const { scrollX, scrollY } = scrollState;
-
-  // ── Reset replacements when alignment changes (new file loaded) ────────────
-  useEffect(() => { setReplacements([]); }, [alignment]);
 
   // ── Cell coords from client position ──────────────────────────────────────
   const getCellFromClient = useCallback(
@@ -260,14 +249,11 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   const applyReplacement = useCallback(
     (residue: string) => {
       if (!popup) return;
-      setReplacements(prev => {
-        // Remove any existing replacement for this cell, then add new one
-        const filtered = prev.filter(r => !(r.displayRow === popup.displayRow && r.displayCol === popup.displayCol));
-        return [...filtered, { displayRow: popup.displayRow, displayCol: popup.displayCol, residue }];
-      });
+      const filtered = replacements.filter(r => !(r.displayRow === popup.displayRow && r.displayCol === popup.displayCol));
+      onReplacementsChange([...filtered, { displayRow: popup.displayRow, displayCol: popup.displayCol, residue }]);
       setPopup(null);
     },
-    [popup]
+    [popup, replacements, onReplacementsChange]
   );
 
   // ── Compute visible cell ranges for label rendering ───────────────────────

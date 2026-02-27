@@ -21,7 +21,7 @@ import {
   globalSettingsUrlLocalStorageManager
 } from "./LocalStorageAndURLManager";
 import { IPositionalBarplotDataSeries, PreconfiguredPositionalBarplots } from "../PositionalBarplotHook";
-import { AlignmentExampleFile, AlignmentFileDrop, AlignmentFileLoader } from "../AlignmentFileLoaderHook";
+import { AlignmentFileDrop, AlignmentFileLoader } from "../AlignmentFileLoaderHook";
 import { Alignment } from "../../common/Alignment";
 
 interface ISettingsState {
@@ -38,6 +38,8 @@ interface ISettingsState {
   showLogo: boolean;
   showAnnotations: boolean;
   removeDuplicateSequences: boolean;
+  keepMsaFormat: boolean;
+  keepFragmentsWithLongX: boolean;
 
   //numbers
   zoomLevel: number;
@@ -84,6 +86,8 @@ export default function useAV2Settings(props:{
       showAnnotations: true,
       showLogo: true,
       removeDuplicateSequences: true,
+      keepMsaFormat: false,
+      keepFragmentsWithLongX: false,
       
       zoomLevel: 12,
     }
@@ -192,6 +196,16 @@ export default function useAV2Settings(props:{
         defaultVal: defaultGlobalSettings.removeDuplicateSequences,
         ...booleanHelper
       }),
+      keepMsaFormat: populateObj({
+        propKey: "keep-msa-format", stateKey: "keepMsaFormat",
+        defaultVal: defaultGlobalSettings.keepMsaFormat,
+        ...booleanHelper
+      }),
+      keepFragmentsWithLongX: populateObj({
+        propKey: "keep-fragments-long-x", stateKey: "keepFragmentsWithLongX",
+        defaultVal: defaultGlobalSettings.keepFragmentsWithLongX,
+        ...booleanHelper
+      }),
       logoStyle: populateObj({
         propKey: "logo-style", stateKey: "logoStyle",
         defaultVal: defaultGlobalSettings.logoStyle,
@@ -295,6 +309,8 @@ export default function useAV2Settings(props:{
     showAnnotations: properties.showAnnotations.initialValue,
     showLogo: properties.showLogo.initialValue,
     removeDuplicateSequences: properties.removeDuplicateSequences.initialValue,
+    keepMsaFormat: properties.keepMsaFormat.initialValue,
+    keepFragmentsWithLongX: properties.keepFragmentsWithLongX.initialValue,
 
     logoType: properties.logoStyle.initialValue,
 
@@ -626,36 +642,33 @@ export default function useAV2Settings(props:{
             removeDuplicateSeqs={state.removeDuplicateSequences}
           />
 
-          <label htmlFor="example-files">
-            Load Example File:
-          </label>
-          <div id="example-files">
-            <AlignmentExampleFile 
-              id={"beta-lactamase"}
-              labelText={"β-lactamase"} 
-              fileURL={`${process.env.PUBLIC_URL}/7fa1c5691376beab198788a726917d48_b0.4.a2m`} 
-              fileName={"7fa1c5691376beab198788a726917d48_b0.4.a2m"} 
-              removeDuplicateSeqs={state.removeDuplicateSequences} 
-              onFileLoadStart={startAlignmentLoading}
-              onAlignmentLoaded={onAlignmentReceived} 
-              onAlignmenLoadError={onAlignmentLoadError}/>
-            <AlignmentExampleFile 
-              id={"covid-spike"}
-              labelText={"SARS-CoV-2 Spike"} 
-              fileURL={`${process.env.PUBLIC_URL}/Spike_Full_f05_m05_t08.a2m`} 
-              fileName={"Spike_Full_f05_m05_t08.a2m"} 
-              removeDuplicateSeqs={state.removeDuplicateSequences} 
-              onFileLoadStart={startAlignmentLoading}
-              onAlignmentLoaded={onAlignmentReceived} 
-              onAlignmenLoadError={onAlignmentLoadError}/>
-          </div>
-
           <label htmlFor={properties.removeDuplicateSequences.propKey}>
             Remove Duplicate Sequences on Load:
           </label>
           <InputBooleanSetting
             {...properties.removeDuplicateSequences}
             currentValue={state.removeDuplicateSequences}/>
+
+        </div>
+
+        <h3 className="subheader">
+        File Output
+        </h3>
+        <div className="options-box">
+
+          <label htmlFor={properties.keepMsaFormat.propKey}>
+            Keep MSA format (with gaps) when saving:
+          </label>
+          <InputBooleanSetting
+            {...properties.keepMsaFormat}
+            currentValue={state.keepMsaFormat}/>
+
+          <label htmlFor={properties.keepFragmentsWithLongX.propKey}>
+            Keep fragments containing 3+ consecutive X residues (XXX):
+          </label>
+          <InputBooleanSetting
+            {...properties.keepFragmentsWithLongX}
+            currentValue={state.keepFragmentsWithLongX}/>
 
         </div>
         {renderedErrors}

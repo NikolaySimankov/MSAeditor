@@ -191,7 +191,9 @@ export default function App() {
     showAnnotations,
     sortBy,
     zoomLevel,
-    barplots
+    barplots,
+    keepMsaFormat,
+    keepFragmentsWithLongX,
   } = settings.currentlySelectedProperties;
 
   //const colorScheme = aaColorScheme;
@@ -435,13 +437,15 @@ export default function App() {
         seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ||
         `seq${seqIdx + 1}`;
 
-      // Extract the column slice, then strip all gap characters
-      const subSeq = seq.sequence
-        .slice(startCol, endCol + 1)
-        .replace(/[-\.]/g, "");
+      // Extract the column slice; optionally strip gap characters
+      const rawSlice = seq.sequence.slice(startCol, endCol + 1);
+      const subSeq = keepMsaFormat
+        ? rawSlice
+        : rawSlice.replace(/[-\.]/g, "");
 
       // Skip sequences that are entirely gaps or too short to be meaningful
-      if (subSeq.length < MIN_RESIDUES_FOR_EXPORT) {
+      const residueCount = rawSlice.replace(/[-\.]/g, "").length;
+      if (residueCount < MIN_RESIDUES_FOR_EXPORT) {
         skipped++;
         return;
       }
@@ -457,7 +461,7 @@ export default function App() {
     }
 
     return lines.join("\n");
-  }, [alignment, sortBy]);
+  }, [alignment, sortBy, keepMsaFormat]);
 
   const downloadText = useCallback((text: string, filename: string) => {
     const blob = new Blob([text], { type: "text/plain" });
@@ -538,6 +542,17 @@ export default function App() {
 
     const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
 
+    /** Returns true if every non-excluded sequence in the range has 3+ consecutive X. */
+    const fragmentHasLongX = (startCol: number, endCol: number): boolean => {
+      if (keepFragmentsWithLongX) return false; // user wants to keep them
+      const sequences = alignment!.getSequences(sortBy);
+      return sequences.every((seq, seqIdx) => {
+        if (excludedSet.has(seqIdx)) return true; // excluded rows don't count
+        const slice = seq.sequence.slice(startCol, endCol + 1).replace(/[-\.]/g, "");
+        return /XXX/i.test(slice);
+      });
+    };
+
     // ── Direct-folder path (File System Access API) ──────────────────────
     if (typeof (window as any).showDirectoryPicker === "function") {
       try {
@@ -549,6 +564,7 @@ export default function App() {
         ) => {
           for (const frag of frags) {
             if (isExcludedByName(frag.name)) continue;
+            if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
             const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
             const fh = await folder.getFileHandle(buildFilename(frag.name), { create: true });
             const writable = await (fh as any).createWritable();
@@ -583,6 +599,7 @@ export default function App() {
     ) => {
       for (const frag of frags) {
         if (isExcludedByName(frag.name)) continue;
+        if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
         const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
         zipFolder.file(buildFilename(frag.name), content);
       }
@@ -612,7 +629,9 @@ export default function App() {
     cutPositionsB,
     fragmentNamesB,
     showRowB,
+    sortBy,
     buildFastaForColumns,
+    keepFragmentsWithLongX,
   ]);
 
   // Remove / restore currently selected rows

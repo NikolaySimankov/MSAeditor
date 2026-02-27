@@ -48,7 +48,8 @@ import { MSABlocksAndLetters } from "./msa-blocks-and-letters/MSABlocksAndLetter
 import { getCachedCanvasGenerators } from "./msa-blocks-and-letters/MSABlockGenerator";
 import { AlignmentSpreadsheet, IAlignmentSpreadsheetProps } from "./alignment-metadata/AlignmentSpreadsheetHook";
 import { FragmentCutRow } from "./FragmentCutRow";
-import { XResidueOverlay } from "./XResidueOverlay";
+import { XResidueOverlay, IReplacement } from "./XResidueOverlay";
+import { setWorldOffset } from "../redux/VirtualizationReducers";
 
 
 //
@@ -376,6 +377,24 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
       .map((iseq) => iseq.annotations)
   }, [alignment, sortBy]);
 
+  // ── X-residue replacement state (lifted from XResidueOverlay so spreadsheet can react) ──
+  const [xReplacements, setXReplacements] = useState<IReplacement[]>([]);
+
+  // Reset when a new alignment is loaded
+  useEffect(() => { setXReplacements([]); }, [alignment]);
+
+  // Scroll the MSA horizontally to centre on a given display column
+  const scrollToDisplayCol = useCallback((displayCol: number) => {
+    const virtId = `x_viewport_virtualization_${alignmentUUID}`;
+    const virtState = reduxStore.getState().virtualizations[virtId];
+    if (!virtState) return;
+    const midPx = (displayCol + 0.5) * virtState.cellSizePx;
+    const targetOffset = midPx - virtState.containerSizePx / 2;
+    reduxStore.dispatch(setWorldOffset({
+      virtualizationId: virtId,
+      worldOffsetPx: Math.max(0, targetOffset),
+    }));
+  }, [alignmentUUID]);
 
   //
   // renders
@@ -767,6 +786,54 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
             );
           },
         },
+        "hasx": {
+          key: "hasx",
+          initialColumnName: "X?",
+          initiallyPinned: true,
+          // rawData is the display-row index; real computation is in cellRenderer so it
+          // reacts to xReplacements without rebuilding the whole spreadsheetData memo.
+          rawData: seqs.map((_, idx) => idx),
+          cellRenderer: (rowIdx: number, _data: any) => {
+            const seq = seqs[rowIdx];
+            if (!seq) return null;
+            // Find all X positions in this sequence (display space cols)
+            const allXCols: number[] = [];
+            for (let c = 0; c < seq.sequence.length; c++) {
+              if (seq.sequence[c]?.toUpperCase() === "X") allXCols.push(c);
+            }
+            // Remove cols already replaced by the user
+            const remainingXCols = allXCols.filter(
+              c => !xReplacements.some(r => r.displayRow === rowIdx && r.displayCol === c)
+            );
+            if (remainingXCols.length === 0) {
+              return (
+                <span style={{ color: "#4caf50", fontWeight: 600, fontSize: 11 }}>
+                  No
+                </span>
+              );
+            }
+            const nextXCol = remainingXCols[0];
+            const count = remainingXCols.length;
+            return (
+              <span
+                title={`${count} unnatural amino acid${count > 1 ? "s" : ""} — click to navigate`}
+                style={{
+                  color: "#c62828",
+                  fontWeight: 700,
+                  fontSize: 11,
+                  cursor: "pointer",
+                  textDecoration: "underline dotted",
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  scrollToDisplayCol(nextXCol);
+                }}
+              >
+                Yes{count > 1 ? ` (${count})` : ""}
+              </span>
+            );
+          },
+        },
         "seqid": {
           key: "seqid",
           initialColumnName: "ID",
@@ -789,7 +856,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     }
 
     return toreturn;
-  }, [alignment, sortBy, showDetailAnnotations, onRowClick, onRowShiftClick, onRowDoubleClick]);
+  }, [alignment, sortBy, showDetailAnnotations, onRowClick, onRowShiftClick, onRowDoubleClick, xReplacements, scrollToDisplayCol]);
 
   // Compute per-row tooltip strings: "ID — %Identity"
   const rowTooltips = useMemo(() => {
@@ -929,6 +996,8 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                     residueHeight={residueHeight}
                     xVirtId={`x_viewport_virtualization_${alignmentUUID}`}
                     yVirtId={`y_viewport_virtualization_${alignmentUUID}`}
+                    replacements={xReplacements}
+                    onReplacementsChange={setXReplacements}
                   />
                 </>
               )
