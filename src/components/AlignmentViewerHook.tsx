@@ -95,14 +95,6 @@ export type IAlignmentViewerProps = {
   /* Text selection in MSA → motif search */
   onTextSelected?: (text: string) => void;
 
-  /**
-   * Called when the user picks a replacement for an X residue via the overlay popup.
-   * `origRowIdx` = original (pre-sort) sequence index in the *display* alignment
-   *   (already excluding removed rows + gap-stripped).
-   * `displayCol` = column index in the display alignment.
-   */
-  onReplaceX?: (origRowIdx: number, displayCol: number, newResidue: string) => void;
-
   /** When true, show %Identity and ID annotation columns alongside the index. */
   showDetailAnnotations?: boolean;
 } & Partial<Readonly<typeof defaultProps>>;
@@ -237,7 +229,6 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     onRowShiftClick,
     onRowDoubleClick,
     onTextSelected,
-    onReplaceX,
     showDetailAnnotations = true,
   } = props;
 
@@ -743,12 +734,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
         key: "rownum",
         initialColumnName: "#",
         initiallyPinned: true,
-        rawData: seqs.map((seq, idx) => {
-          // __origRowIdx__ is stamped by App.tsx when rows are excluded.
-          // It travels with the sequence object so it survives any sort order.
-          const orig = seq.annotations["__origRowIdx__"];
-          return typeof orig === "number" ? orig + 1 : idx + 1;
-        }),
+        rawData: seqs.map((_seq, idx) => idx + 1),
         cellRenderer: (rowIdx: number, data: any) => {
           return (
             <span
@@ -935,18 +921,15 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                       }
                     }}
                   ></MSABlocksAndLetters>
-                  {onReplaceX && (
-                    <XResidueOverlay
-                      alignment={alignment}
-                      sortedSequences={sequences}
-                      sortedOrigIndices={sortedOrigIndices}
-                      residueWidth={residueWidth}
-                      residueHeight={residueHeight}
-                      xVirtId={`x_viewport_virtualization_${alignmentUUID}`}
-                      yVirtId={`y_viewport_virtualization_${alignmentUUID}`}
-                      onReplaceX={onReplaceX}
-                    />
-                  )}
+                  <XResidueOverlay
+                    alignment={alignment}
+                    sortedSequences={sequences}
+                    sortedOrigIndices={sortedOrigIndices}
+                    residueWidth={residueWidth}
+                    residueHeight={residueHeight}
+                    xVirtId={`x_viewport_virtualization_${alignmentUUID}`}
+                    yVirtId={`y_viewport_virtualization_${alignmentUUID}`}
+                  />
                 </>
               )
             })

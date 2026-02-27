@@ -1,142 +1,181 @@
 /**
  * XResidueOverlay
  *
- * A transparent div layered exactly over the MSA viewport canvas.
- * Uses pointer-events:none by default so ALL normal interactions
- * (scrollbar hover, row selection clicks, text selection) pass through
- * to the MSA canvas unimpeded.
+ * Transparent div over the MSA canvas. pointer-events:none everywhere except:
+ *   – the single cell hotspot when hovering an X  (pointer-events:auto for click)
+ *   – the replacement popup                        (pointer-events:auto)
  *
- * Mouse tracking is done via document-level listeners so we never
- * intercept events. Only when the cursor is over an "X" residue do we:
- *   1. Show a pulsing highlight box + "Click to fill X" tooltip
- *   2. Enable pointer-events on just that cell hotspot div for the click
- *
- * Also renders bold black X labels on top of the canvas for every visible
- * X residue so they stand out clearly from other amino acids.
- *
- * Replacement options (shown in popup on click):
- *   - Amino acid from closest sequence (best ±5-residue motif match)
- *   - Consensus amino acid at that column
+ * Three responsibilities:
+ * 1. Render bold X labels at the correct cell size (matching residueHeight/Width)
+ *    that cover the canvas-drawn X so it is clearly visible.
+ * 2. After the user picks a replacement, render a coloured replacement label
+ *    over that cell — the canvas underneath is NOT touched, so no MSA re-render.
+ * 3. On click show a popup with:
+ *    – The closest sequence option: scored by counting exact letter matches
+ *      in the ±5 context (positions that are the same letter), ranked by
+ *      match count; shows the full 11-AA window and the sequence ID.
+ *    – The consensus option: consensus residue at that column.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alignment } from "../common/Alignment";
+import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
 import { reduxStore } from "../redux/ReduxStore";
 import "./XResidueOverlay.scss";
 
 export interface IXResidueOverlayProps {
   alignment: Alignment;
+  /** Pre-sorted sequence strings (same order as on screen). */
   sortedSequences: string[];
+  /** Original-alignment row index for each sorted display row. */
   sortedOrigIndices: number[];
+  /** Cell dimensions in pixels — must match the canvas rendering. */
   residueWidth: number;
   residueHeight: number;
+  /** Redux virtualization IDs for scroll offset. */
   xVirtId: string;
   yVirtId: string;
-  onReplaceX: (origRowIdx: number, displayCol: number, newResidue: string) => void;
 }
 
+// ─── Types ────────────────────────────────────────────────────────────────────
+
 interface IXCell {
-  cellX: number;
+  cellX: number; // px relative to overlay top-left (viewport coords)
   cellY: number;
   displayRow: number;
   displayCol: number;
 }
 
+interface IMotifPosition {
+  /** Residue from the TARGET sequence at this column (may be gap/X). */
+  targetLetter: string;
+  /** Residue from the CLOSEST sequence at this column. */
+  closestLetter: string;
+  /** True when both are the same non-gap, non-X letter. */
+  isMatch: boolean;
+  /** True when this is the X position being filled. */
+  isXPos: boolean;
+}
+
+interface IClosestResult {
+  /** The residue the closest sequence has at the X column. */
+  residue: string;
+  /** Per-position data for each column in [col-5 … col+5]. */
+  positions: IMotifPosition[];
+  /** Index within `positions` for the X being filled. */
+  xPosInWindow: number;
+  seqId: string;
+}
+
 interface IPopupState extends IXCell {
-  closestResidue: string | undefined;
-  closestSeqId: string | undefined;
+  closest: IClosestResult | undefined;
   consensusResidue: string | undefined;
 }
 
-function findClosestResidue(
+/** Replacement applied by the user, stored locally so the canvas never re-renders. */
+interface IReplacement {
+  displayRow: number;
+  displayCol: number;
+  residue: string;
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Find the closest sequence to the target row at `col` using a ±5 context window.
+ * Scores by counting exact letter matches in the window (excluding the X position).
+ * Returns per-position breakdown for the popup display.
+ */
+function findClosestSequence(
   sequences: string[],
   targetRowIdx: number,
   col: number,
   alignment: Alignment
-): { residue: string; seqId: string } | undefined {
+): IClosestResult | undefined {
   const WINDOW = 5;
   const seqLen = sequences[0]?.length ?? 0;
-  const start = Math.max(0, col - WINDOW);
-  const end = Math.min(seqLen - 1, col + WINDOW);
-
-  const letters = alignment.getAllUpperAlphaLettersInAlignmentSorted();
-  const plc = alignment.getPositionalLetterCounts(false, letters);
-  const posTotals: number[] = [];
-  const posLetterCounts: { [l: string]: number }[] = [];
-  for (let p = start; p <= end; p++) {
-    const lc = plc.get(p) ?? {};
-    posLetterCounts[p] = lc;
-    let t = 0;
-    for (const k of Object.keys(lc)) t += lc[k];
-    posTotals[p] = t;
-  }
+  const winStart = Math.max(0, col - WINDOW);
+  const winEnd   = Math.min(seqLen - 1, col + WINDOW);
 
   const targetSeq = sequences[targetRowIdx];
-  let bestScore = -1;
+  let bestScore  = -1;
   let bestRowIdx = -1;
 
   for (let r = 0; r < sequences.length; r++) {
     if (r === targetRowIdx) continue;
     const seq = sequences[r];
-    let score = 0;
-    let valid = 0;
-    for (let p = start; p <= end; p++) {
+    let matches = 0;
+    for (let p = winStart; p <= winEnd; p++) {
       if (p === col) continue;
-      const tLetter = targetSeq[p]?.toUpperCase();
-      const sLetter = seq[p]?.toUpperCase();
-      if (!tLetter || tLetter === "-" || tLetter === "." || tLetter === "X") continue;
-      if (!sLetter || sLetter === "-" || sLetter === ".") continue;
-      const count = posLetterCounts[p]?.[tLetter] ?? 0;
-      const total = posTotals[p] ?? 0;
-      score += total > 0 ? count / total : 0;
-      valid++;
+      const tL = targetSeq[p]?.toUpperCase();
+      const sL = seq[p]?.toUpperCase();
+      if (!tL || tL === "-" || tL === "." || tL === "X") continue;
+      if (!sL || sL === "-" || sL === ".") continue;
+      if (tL === sL) matches++;
     }
-    const norm = valid > 0 ? score / valid : 0;
-    if (norm > bestScore) { bestScore = norm; bestRowIdx = r; }
+    if (matches > bestScore) { bestScore = matches; bestRowIdx = r; }
   }
 
   if (bestRowIdx === -1) return undefined;
-  const residue = sequences[bestRowIdx][col]?.toUpperCase();
+  const bestSeq = sequences[bestRowIdx];
+  const residue = bestSeq[col]?.toUpperCase();
   if (!residue || residue === "-" || residue === "." || residue === "X") return undefined;
 
+  // Build per-position breakdown
+  const positions: IMotifPosition[] = [];
+  for (let p = winStart; p <= winEnd; p++) {
+    const tL = targetSeq[p]?.toUpperCase() ?? "-";
+    const sL = bestSeq[p]?.toUpperCase()  ?? "-";
+    const isXPos = p === col;
+    const isMatch = !isXPos && tL !== "-" && tL !== "." && tL !== "X"
+                    && sL !== "-" && sL !== "." && tL === sL;
+    positions.push({ targetLetter: tL, closestLetter: sL, isMatch, isXPos });
+  }
+  const xPosInWindow = col - winStart;
+
   const allSeqs = alignment.getSequences();
-  const seqId =
-    allSeqs[bestRowIdx]?.annotations?.["ID"] ??
-    allSeqs[bestRowIdx]?.annotations?.["id"] ??
+  const seqObj  = allSeqs[bestRowIdx];
+  const seqId   =
+    (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ID] as string | undefined) ??
+    (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] as string | undefined) ??
     `seq${bestRowIdx + 1}`;
 
-  return { residue, seqId: String(seqId) };
+  return { residue, positions, xPosInWindow, seqId };
 }
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export function XResidueOverlay(props: IXResidueOverlayProps) {
   const {
     alignment, sortedSequences, sortedOrigIndices,
-    residueWidth, residueHeight, xVirtId, yVirtId, onReplaceX,
+    residueWidth, residueHeight, xVirtId, yVirtId,
   } = props;
 
   const overlayRef = useRef<HTMLDivElement>(null);
-  const [hoveredCell, setHoveredCell] = useState<IXCell | null>(null);
-  const [popup, setPopup] = useState<IPopupState | null>(null);
 
-  // Subscribe to Redux scroll state so X labels reposition on scroll
+  // Local replacement state — no parent dispatch, canvas never re-renders
+  const [replacements, setReplacements] = useState<IReplacement[]>([]);
+  const [hoveredCell, setHoveredCell]   = useState<IXCell | null>(null);
+  const [popup, setPopup]               = useState<IPopupState | null>(null);
+
+  // ── Scroll sync ────────────────────────────────────────────────────────────
   const [scrollState, setScrollState] = useState({ scrollX: 0, scrollY: 0 });
   useEffect(() => {
     const sync = () => {
-      const xVirt = reduxStore.getState().virtualizations[xVirtId];
-      const yVirt = reduxStore.getState().virtualizations[yVirtId];
-      const sx = xVirt?.worldOffsetPx ?? 0;
-      const sy = yVirt?.worldOffsetPx ?? 0;
-      setScrollState(prev =>
-        prev.scrollX === sx && prev.scrollY === sy ? prev : { scrollX: sx, scrollY: sy }
-      );
+      const sx = reduxStore.getState().virtualizations[xVirtId]?.worldOffsetPx ?? 0;
+      const sy = reduxStore.getState().virtualizations[yVirtId]?.worldOffsetPx ?? 0;
+      setScrollState(prev => (prev.scrollX === sx && prev.scrollY === sy) ? prev : { scrollX: sx, scrollY: sy });
     };
     const unsub = reduxStore.subscribe(sync);
-    sync(); // initialise immediately
+    sync();
     return unsub;
   }, [xVirtId, yVirtId]);
-
   const { scrollX, scrollY } = scrollState;
 
+  // ── Reset replacements when alignment changes (new file loaded) ────────────
+  useEffect(() => { setReplacements([]); }, [alignment]);
+
+  // ── Cell coords from client position ──────────────────────────────────────
   const getCellFromClient = useCallback(
     (clientX: number, clientY: number): IXCell | null => {
       const el = overlayRef.current;
@@ -148,7 +187,7 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
 
       const displayCol = Math.floor((xInView + scrollX) / residueWidth);
       const displayRow = Math.floor((yInView + scrollY) / residueHeight);
-      if (displayCol < 0 || displayRow < 0) return null;
+      if (displayRow < 0 || displayCol < 0) return null;
       if (displayRow >= sortedSequences.length) return null;
       if (displayCol >= (sortedSequences[0]?.length ?? 0)) return null;
 
@@ -161,14 +200,27 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
     [scrollX, scrollY, residueWidth, residueHeight, sortedSequences]
   );
 
-  // Document-level mouse tracker — does NOT intercept any events
+  // ── Check if a cell still has an unresolved X ─────────────────────────────
+  const isUnresolvedX = useCallback(
+    (displayRow: number, displayCol: number): boolean => {
+      const raw = sortedSequences[displayRow]?.[displayCol]?.toUpperCase();
+      if (raw !== "X") return false;
+      // Check if the user already replaced it locally
+      return !replacements.some(r => r.displayRow === displayRow && r.displayCol === displayCol);
+    },
+    [sortedSequences, replacements]
+  );
+
+  // ── Document-level mouse tracker (no event interception) ──────────────────
   useEffect(() => {
     if (popup) return;
     const onMove = (e: MouseEvent) => {
       const cell = getCellFromClient(e.clientX, e.clientY);
-      if (!cell) { setHoveredCell(null); return; }
-      const r = sortedSequences[cell.displayRow]?.[cell.displayCol]?.toUpperCase();
-      setHoveredCell(r === "X" ? cell : null);
+      if (!cell || !isUnresolvedX(cell.displayRow, cell.displayCol)) {
+        setHoveredCell(null);
+        return;
+      }
+      setHoveredCell(cell);
     };
     const onLeave = () => setHoveredCell(null);
     document.addEventListener("mousemove", onMove);
@@ -177,21 +229,22 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseleave", onLeave);
     };
-  }, [popup, getCellFromClient, sortedSequences]);
+  }, [popup, getCellFromClient, isUnresolvedX]);
 
+  // ── Click on hovered X cell ────────────────────────────────────────────────
   const handleCellClick = useCallback(
     (e: React.MouseEvent, cell: IXCell) => {
       e.stopPropagation();
-      const closest = findClosestResidue(sortedSequences, cell.displayRow, cell.displayCol, alignment);
+      const closest = findClosestSequence(sortedSequences, cell.displayRow, cell.displayCol, alignment);
       const cons = alignment.getConsensus().sequence[cell.displayCol]?.toUpperCase();
       const consensusResidue = cons && cons !== "-" && cons !== "." && cons !== "X" ? cons : undefined;
-      setPopup({ ...cell, closestResidue: closest?.residue, closestSeqId: closest?.seqId, consensusResidue });
+      setPopup({ ...cell, closest, consensusResidue });
       setHoveredCell(null);
     },
     [sortedSequences, alignment]
   );
 
-  // Close popup on outside click
+  // ── Outside-click closes popup ────────────────────────────────────────────
   useEffect(() => {
     if (!popup) return;
     const handler = (e: MouseEvent) => {
@@ -203,32 +256,39 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
     return () => document.removeEventListener("mousedown", handler);
   }, [popup]);
 
+  // ── Apply replacement locally (no parent callback) ────────────────────────
   const applyReplacement = useCallback(
-    (newResidue: string) => {
+    (residue: string) => {
       if (!popup) return;
-      onReplaceX(sortedOrigIndices[popup.displayRow], popup.displayCol, newResidue);
+      setReplacements(prev => {
+        // Remove any existing replacement for this cell, then add new one
+        const filtered = prev.filter(r => !(r.displayRow === popup.displayRow && r.displayCol === popup.displayCol));
+        return [...filtered, { displayRow: popup.displayRow, displayCol: popup.displayCol, residue }];
+      });
       setPopup(null);
     },
-    [popup, sortedOrigIndices, onReplaceX]
+    [popup]
   );
 
-  // Visible X positions for bold label rendering
+  // ── Compute visible cell ranges for label rendering ───────────────────────
   const overlayEl = overlayRef.current;
-  const viewW = overlayEl?.clientWidth ?? 0;
-  const viewH = overlayEl?.clientHeight ?? 0;
-  const seqLen = sortedSequences[0]?.length ?? 0;
+  const viewW   = overlayEl?.clientWidth  ?? 0;
+  const viewH   = overlayEl?.clientHeight ?? 0;
+  const seqLen  = sortedSequences[0]?.length ?? 0;
   const numRows = sortedSequences.length;
+
   const firstVisCol = Math.max(0, Math.floor(scrollX / residueWidth));
-  const lastVisCol  = Math.min(seqLen - 1, Math.ceil((scrollX + viewW) / residueWidth));
+  const lastVisCol  = Math.min(seqLen  - 1, Math.ceil((scrollX + viewW) / residueWidth));
   const firstVisRow = Math.max(0, Math.floor(scrollY / residueHeight));
   const lastVisRow  = Math.min(numRows - 1, Math.ceil((scrollY + viewH) / residueHeight));
 
+  // X label positions (only unresolved X cells)
   const xLabels: { key: string; x: number; y: number }[] = [];
   for (let row = firstVisRow; row <= lastVisRow; row++) {
     const seq = sortedSequences[row];
     if (!seq) continue;
     for (let col = firstVisCol; col <= lastVisCol; col++) {
-      if (seq[col]?.toUpperCase() === "X") {
+      if (isUnresolvedX(row, col)) {
         xLabels.push({
           key: `${row}-${col}`,
           x: col * residueWidth - scrollX,
@@ -238,33 +298,65 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
     }
   }
 
+  // Visible replacement labels
+  const visibleReplacements = replacements.filter(r =>
+    r.displayRow >= firstVisRow && r.displayRow <= lastVisRow &&
+    r.displayCol >= firstVisCol && r.displayCol <= lastVisCol
+  );
+
+  // Font size to match the canvas: fill the cell height
+  const labelFontSize = Math.floor(residueHeight * 0.82);
+
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div
       ref={overlayRef}
       className="x-residue-overlay"
       style={{ position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}
     >
-      {/* Bold X labels — always visible, pointer-events:none */}
+      {/* Bold X labels — same size as canvas residues */}
       {xLabels.map(({ key, x, y }) => (
         <div
           key={key}
           className="x-bold-label"
-          style={{ position: "absolute", left: x, top: y, width: residueWidth, height: residueHeight }}
+          style={{
+            position: "absolute",
+            left: x, top: y,
+            width: residueWidth, height: residueHeight,
+            fontSize: labelFontSize,
+            lineHeight: `${residueHeight}px`,
+          }}
         >
           X
         </div>
       ))}
 
-      {/* Hover highlight cell — pointer-events:auto only on this cell */}
+      {/* Replacement labels — cover the canvas X after user fills it */}
+      {visibleReplacements.map(r => (
+        <div
+          key={`repl-${r.displayRow}-${r.displayCol}`}
+          className="x-replacement-label"
+          style={{
+            position: "absolute",
+            left: r.displayCol * residueWidth - scrollX,
+            top:  r.displayRow * residueHeight - scrollY,
+            width: residueWidth, height: residueHeight,
+            fontSize: labelFontSize,
+            lineHeight: `${residueHeight}px`,
+          }}
+        >
+          {r.residue}
+        </div>
+      ))}
+
+      {/* Hover highlight — pointer-events:auto so click fires */}
       {hoveredCell && !popup && (
         <div
           className="x-hover-highlight"
           style={{
             position: "absolute",
-            left: hoveredCell.cellX,
-            top: hoveredCell.cellY,
-            width: residueWidth,
-            height: residueHeight,
+            left: hoveredCell.cellX, top: hoveredCell.cellY,
+            width: residueWidth, height: residueHeight,
             pointerEvents: "auto",
             cursor: "pointer",
           }}
@@ -274,45 +366,115 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
         </div>
       )}
 
-      {/* Replacement popup — pointer-events:auto */}
+      {/* Replacement popup */}
       {popup && (() => {
-        const maxLeft = (overlayEl?.clientWidth ?? 400) - 224;
+        const maxLeft = (overlayEl?.clientWidth ?? 400) - 310;
         return (
           <div
             className="x-popup"
             style={{
               position: "absolute",
-              left: Math.min(popup.cellX, maxLeft),
-              top: popup.cellY + residueHeight + 4,
+              left: Math.max(0, Math.min(popup.cellX, maxLeft)),
+              top: popup.cellY + residueHeight + 6,
               pointerEvents: "auto",
             }}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="x-popup-title">Replace X at col {popup.displayCol + 1}</div>
+            <div className="x-popup-title">
+              Fill X at position {popup.displayCol + 1}
+            </div>
 
-            {popup.closestResidue ? (
-              <button
-                className="x-popup-btn x-popup-btn-closest"
-                onClick={() => applyReplacement(popup.closestResidue!)}
-                title={`From closest sequence: ${popup.closestSeqId}`}
-              >
-                <span className="x-popup-residue">{popup.closestResidue}</span>
-                <span className="x-popup-label">
-                  from closest seq{popup.closestSeqId ? ` (${popup.closestSeqId})` : ""}
-                </span>
-              </button>
+            {/* ── Closest sequence option — motif-breakdown style ── */}
+            {popup.closest ? (
+              <div className="x-option x-option-closest">
+                <div className="x-option-header">
+                  <span className="x-option-label">Closest sequence</span>
+                  <span
+                    className="x-popup-residue x-popup-residue-closest"
+                    title={`Replace X with ${popup.closest.residue}`}
+                  >
+                    {popup.closest.residue}
+                  </span>
+                </div>
+
+                {/* Sequence ID */}
+                <div className="x-option-seqid" title={popup.closest.seqId}>
+                  {popup.closest.seqId}
+                </div>
+
+                {/* Motif breakdown grid — mirrors the sidebar motif search style */}
+                <div className="motif-breakdown x-motif-breakdown">
+                  {/* Row: Target (X sequence) */}
+                  <div className="motif-row">
+                    <span className="motif-cell motif-cell-label">Query</span>
+                    {popup.closest.positions.map((pos, i) => (
+                      <span
+                        key={i}
+                        className={`motif-cell${pos.isXPos ? " x-motif-cell-xpos" : ""}`}
+                        style={{ fontWeight: pos.isXPos ? 900 : 600 }}
+                      >
+                        {pos.targetLetter}
+                      </span>
+                    ))}
+                  </div>
+                  {/* Row: Closest sequence */}
+                  <div className="motif-row">
+                    <span className="motif-cell motif-cell-label">Closest</span>
+                    {popup.closest.positions.map((pos, i) => (
+                      <span
+                        key={i}
+                        className={`motif-cell${pos.isXPos ? " x-motif-cell-xpos x-motif-cell-fill" : ""}${pos.isMatch ? " x-motif-cell-match" : ""}`}
+                        style={{ fontWeight: pos.isXPos ? 900 : 400 }}
+                      >
+                        {pos.closestLetter}
+                      </span>
+                    ))}
+                  </div>
+                  {/* Row: Match indicators */}
+                  <div className="motif-row">
+                    <span className="motif-cell motif-cell-label">Match</span>
+                    {popup.closest.positions.map((pos, i) => (
+                      <span
+                        key={i}
+                        className="motif-cell motif-cell-freq"
+                        style={{
+                          color: pos.isXPos ? "#bf360c" : pos.isMatch ? "#2e7d32" : "#bbb",
+                          fontWeight: pos.isXPos ? 900 : 400,
+                        }}
+                      >
+                        {pos.isXPos ? "↑" : pos.isMatch ? "│" : "·"}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  className="x-option-apply"
+                  onClick={() => applyReplacement(popup.closest!.residue)}
+                >
+                  Replace X → {popup.closest.residue}
+                </button>
+              </div>
             ) : (
-              <div className="x-popup-none">No close sequence available</div>
+              <div className="x-popup-none">No close sequence found</div>
             )}
 
+            {/* ── Consensus option ── */}
             {popup.consensusResidue ? (
-              <button
-                className="x-popup-btn x-popup-btn-consensus"
-                onClick={() => applyReplacement(popup.consensusResidue!)}
-              >
-                <span className="x-popup-residue">{popup.consensusResidue}</span>
-                <span className="x-popup-label">from consensus</span>
-              </button>
+              <div className="x-option x-option-consensus">
+                <div className="x-option-header">
+                  <span className="x-option-label">Consensus</span>
+                  <span className="x-popup-residue x-popup-residue-consensus">
+                    {popup.consensusResidue}
+                  </span>
+                </div>
+                <button
+                  className="x-option-apply x-option-apply-consensus"
+                  onClick={() => applyReplacement(popup.consensusResidue!)}
+                >
+                  Replace X → {popup.consensusResidue}
+                </button>
+              </div>
             ) : (
               <div className="x-popup-none">No consensus available</div>
             )}

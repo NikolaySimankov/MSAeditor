@@ -30,12 +30,7 @@ interface IEditSnapshot {
   cutPositionsB: number[];
   fragmentNamesB: Record<string, string>;
   excludedRows: number[];
-  /**
-   * X-residue overrides: keys are `"${origRowIdx}:${origCol}"`,
-   * values are the replacement amino acid letter.
-   * origCol = column in the *original* alignment (before gap-stripping).
-   */
-  xOverrides: Record<string, string>;
+
 }
 interface IEditHistory {
   past: IEditSnapshot[];
@@ -46,7 +41,6 @@ type EditAction =
   | { type: "TOGGLE_CUT"; afterCol: number; layer: CutLayerId }
   | { type: "RENAME_FRAGMENT"; cutKey: string; name: string; layer: CutLayerId }
   | { type: "TOGGLE_ROW_EXCLUDED"; rowIdx: number }
-  | { type: "SET_X_OVERRIDE"; origRowIdx: number; origCol: number; residue: string }
   | { type: "UNDO" }
   | { type: "REDO" }
   | { type: "RESET" }
@@ -88,11 +82,6 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
         : [...prev, action.rowIdx];
       return applyPresent({ ...state.present, excludedRows: next });
     }
-    case "SET_X_OVERRIDE": {
-      const key = `${action.origRowIdx}:${action.origCol}`;
-      const xOverrides = { ...state.present.xOverrides, [key]: action.residue };
-      return applyPresent({ ...state.present, xOverrides });
-    }
     case "UNDO":
       if (state.past.length === 0) return state;
       return {
@@ -121,7 +110,6 @@ const initialEditHistory: IEditHistory = {
     cutPositionsB: [],
     fragmentNamesB: {},
     excludedRows: [],
-    xOverrides: {},
   },
   future: [],
 };
@@ -168,7 +156,7 @@ export default function App() {
 
   // Edit history (cuts, fragment names, excluded rows)
   const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
-  const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows, xOverrides } = editHistory.present;
+  const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows } = editHistory.present;
   const canUndo = editHistory.past.length > 0;
   const canRedo = editHistory.future.length > 0;
 
@@ -304,10 +292,7 @@ export default function App() {
     // Apply any X-residue overrides chosen by the user.
     const strippedSeqs: typeof kept = kept.map((seq, displayIdx) => {
       const origRowIdx = displayToOrig[displayIdx];
-      const residues = displayColMap.map((origCol, _dc) => {
-        const overrideKey = `${origRowIdx}:${origCol}`;
-        return xOverrides[overrideKey] ?? seq.sequence[origCol] ?? "-";
-      });
+      const residues = displayColMap.map((origCol) => seq.sequence[origCol] ?? "-");
       return {
         ...seq,
         annotations: {
@@ -330,7 +315,7 @@ export default function App() {
       displayColMap,
       origToDisplayColIdx,
     };
-  }, [alignment, excludedRows, xOverrides]);
+  }, [alignment, excludedRows]);
 
   // Scroll the MSA viewport to center on a given original-index row
   const scrollToRow = useCallback((seqIdx: number) => {
@@ -711,16 +696,6 @@ export default function App() {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "B" });
   }, [displayColMap]);
 
-  /**
-   * Called by XResidueOverlay when the user picks a replacement for an X.
-   * `origRowIdx` = the row's original index stamped via __origRowIdx__ annotation.
-   * `displayCol` = column in the gap-stripped display alignment.
-   */
-  const handleReplaceX = useCallback((origRowIdx: number, displayCol: number, newResidue: string) => {
-    const origCol = displayColMap[displayCol] ?? displayCol;
-    dispatchEdit({ type: "SET_X_OVERRIDE", origRowIdx, origCol, residue: newResidue });
-  }, [displayColMap]);
-
   const renderedAlignment = useMemo(() => {
     return !displayAlignment
       ? undefined
@@ -771,7 +746,6 @@ export default function App() {
             onRowShiftClick={handleRowShiftClick}
             onRowDoubleClick={(seqIdx: number) => setPendingRemoveRow(seqIdx)}
             onTextSelected={handleTextSelected}
-            onReplaceX={handleReplaceX}
           ></AlignmentViewer>
         </div>
       )
@@ -805,7 +779,6 @@ export default function App() {
     handleSequenceSelect,
     handleRowShiftClick,
     handleTextSelected,
-    handleReplaceX,
   ]);
 
   //

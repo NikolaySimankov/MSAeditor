@@ -1,143 +1,217 @@
 .x-residue-overlay {
   user-select: none;
+  overflow: visible;
 }
 
-/* ── Bold X label rendered over the canvas ─────────────────────────────────── */
+/* ── Bold X label — same cell size as canvas residues ─────────────────────── */
 .x-bold-label {
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: monospace;
   font-weight: 900;
-  font-size: 0.85em;
-  color: #000;
+  color: #111;
   pointer-events: none;
   text-shadow:
-    -1px -1px 0 rgba(255,255,255,0.7),
-     1px -1px 0 rgba(255,255,255,0.7),
-    -1px  1px 0 rgba(255,255,255,0.7),
-     1px  1px 0 rgba(255,255,255,0.7);
+    -1px -1px 0 rgba(255,255,255,0.75),
+     1px -1px 0 rgba(255,255,255,0.75),
+    -1px  1px 0 rgba(255,255,255,0.75),
+     1px  1px 0 rgba(255,255,255,0.75);
 }
 
-/* ── Hover highlight ─────────────────────────────────────────────────────────  */
+/* ── Replacement label — covers the X after user fills it ─────────────────── */
+.x-replacement-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: monospace;
+  font-weight: 700;
+  color: #fff;
+  background: #1b5e20;
+  pointer-events: none;
+  border-radius: 1px;
+}
+
+/* ── Hover highlight ──────────────────────────────────────────────────────── */
 .x-hover-highlight {
   box-sizing: border-box;
   border: 2px solid #f57c00;
   border-radius: 2px;
-  background: rgba(255, 160, 0, 0.22);
+  background: rgba(255, 152, 0, 0.25);
   animation: x-pulse 0.9s ease-in-out infinite;
 }
 
 @keyframes x-pulse {
-  0%, 100% { border-color: #f57c00; background: rgba(255, 160, 0, 0.22); }
-  50%       { border-color: #e65100; background: rgba(255, 100, 0, 0.32); }
+  0%, 100% { border-color: #f57c00; background: rgba(255, 152, 0, 0.25); }
+  50%       { border-color: #e65100; background: rgba(230, 81,  0, 0.35); }
 }
 
 .x-hover-tooltip {
   position: absolute;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 5px);
   left: 50%;
   transform: translateX(-50%);
   background: #37474f;
   color: #fff;
   font-size: 11px;
   font-family: sans-serif;
-  padding: 3px 7px;
+  padding: 3px 8px;
   border-radius: 4px;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+  z-index: 20;
 
   &::after {
     content: "";
     position: absolute;
-    top: 100%;
-    left: 50%;
+    top: 100%; left: 50%;
     transform: translateX(-50%);
     border: 5px solid transparent;
     border-top-color: #37474f;
   }
 }
 
-/* ── Replacement popup ───────────────────────────────────────────────────────  */
+/* ── Replacement popup ────────────────────────────────────────────────────── */
 .x-popup {
-  min-width: 210px;
+  min-width: 290px;
+  max-width: 380px;
   background: #fff;
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.22);
-  font-family: sans-serif;
+  border: 1px solid #bdbdbd;
+  border-radius: 7px;
+  box-shadow: 0 5px 20px rgba(0,0,0,0.22);
+  font-family: "Consolas", "Menlo", "Monaco", "Courier New", monospace;
   font-size: 13px;
   overflow: hidden;
-  z-index: 100;
+  z-index: 200;
 }
 
 .x-popup-title {
-  padding: 7px 12px 5px;
-  font-weight: 600;
-  font-size: 12px;
-  color: #555;
-  border-bottom: 1px solid #eee;
-  background: #f9f9f9;
+  padding: 7px 12px 6px;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #666;
+  border-bottom: 1px solid #e0e0e0;
+  background: #f5f5f5;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.x-popup-btn {
+/* ── Option card (closest / consensus) ───────────────────────────────────── */
+.x-option {
+  padding: 9px 12px 8px;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.x-option-closest  { background: #fffde7; }
+.x-option-consensus { background: #f1f8e9; }
+
+.x-option-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 12px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.12s;
-
-  & + & { border-top: 1px solid #f0f0f0; }
-  &:hover { background: #f0f4ff; }
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
 }
 
-.x-popup-btn-closest {
-  &:hover { background: #fff8e1; }
+.x-option-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #888;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.x-popup-btn-consensus {
-  border-top: 1px solid #f0f0f0;
-  &:hover { background: #e8f5e9; }
-}
-
+/* Residue badge */
 .x-popup-residue {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 26px;
   height: 26px;
-  background: #1565c0;
-  color: #fff;
-  font-weight: 700;
+  border-radius: 4px;
+  font-weight: 800;
   font-size: 15px;
   font-family: monospace;
-  border-radius: 4px;
+  color: #fff;
   flex-shrink: 0;
-
-  .x-popup-btn-closest &   { background: #e65100; }
-  .x-popup-btn-consensus & { background: #2e7d32; }
 }
+.x-popup-residue-closest   { background: #bf360c; }
+.x-popup-residue-consensus { background: #1b5e20; }
 
-.x-popup-label {
-  font-size: 12px;
-  color: #444;
+/* Sequence ID below header */
+.x-option-seqid {
+  font-size: 11px;
+  color: #777;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 160px;
+  max-width: 250px;
+  margin-bottom: 6px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+/* ── Motif breakdown grid — mirrors SequenceSidebar.scss exactly ─────────── */
+.x-motif-breakdown {
+  margin: 2px 0 7px;
+  // Reuse .motif-breakdown, .motif-row, .motif-cell, .motif-cell-label,
+  // .motif-cell-freq from SequenceSidebar.scss; add extra modifiers here.
+}
+
+/* X position cell: highlighted orange background */
+.x-motif-cell-xpos {
+  background: rgba(191, 54, 12, 0.12);
+  border-radius: 2px;
+  color: #bf360c !important;
+}
+
+/* Closest row at X position: filled residue in green */
+.x-motif-cell-fill {
+  background: rgba(27, 94, 32, 0.15) !important;
+  color: #1b5e20 !important;
+}
+
+/* Matching positions in closest row */
+.x-motif-cell-match {
+  color: #2e7d32;
+  font-weight: 600;
+}
+
+/* Apply button inside each option */
+.x-option-apply {
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
+  margin-top: 2px;
+  border: 1px solid #bf360c;
+  border-radius: 4px;
+  background: #bf360c;
+  color: #fff;
+  font-size: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.1s;
+
+  &:hover { background: #8d1c08; border-color: #8d1c08; }
+}
+
+.x-option-apply-consensus {
+  border-color: #1b5e20;
+  background: #1b5e20;
+  &:hover { background: #0a3d12; border-color: #0a3d12; }
+}
+
+/* ── Misc ─────────────────────────────────────────────────────────────────── */
 .x-popup-none {
-  padding: 7px 12px;
+  padding: 8px 12px;
   color: #999;
   font-size: 12px;
   font-style: italic;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 .x-popup-cancel {
@@ -145,10 +219,11 @@
   width: 100%;
   padding: 6px 12px;
   border: none;
-  border-top: 1px solid #eee;
+  border-top: 1px solid #eeeeee;
   background: #fafafa;
-  color: #888;
+  color: #999;
   font-size: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
   text-align: center;
 
