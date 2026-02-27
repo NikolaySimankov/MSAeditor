@@ -720,8 +720,11 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
         key: "rownum",
         initialColumnName: "#",
         initiallyPinned: true,
-        rawData: Array(alignment.getSequenceCount()).fill(0).map((val, idx) => {
-          return idx + 1;
+        rawData: seqs.map((seq, idx) => {
+          // __origRowIdx__ is stamped by App.tsx when rows are excluded.
+          // It travels with the sequence object so it survives any sort order.
+          const orig = seq.annotations["__origRowIdx__"];
+          return typeof orig === "number" ? orig + 1 : idx + 1;
         }),
         cellRenderer: (rowIdx: number, data: any) => {
           return (

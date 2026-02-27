@@ -228,31 +228,87 @@ export default function App() {
   const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
   const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
 
-  // ── Display alignment: filter out excluded rows ────────────────────────────
-  const { displayAlignment, origToDisplayIdx } = useMemo(() => {
-    if (!alignment || excludedRows.length === 0) {
-      // No exclusions → identity mapping
-      const identity = new Map<number, number>();
-      const seqs = alignment?.getSequences() ?? [];
-      seqs.forEach((_, i) => identity.set(i, i));
-      return { displayAlignment: alignment, origToDisplayIdx: identity };
-    }
+  // ── Display alignment: filter excluded rows + strip all-gap columns ──────────
+  const {
+    displayAlignment,
+    origToDisplayIdx,
+    displayColMap,        // displayCol → original col index
+    origToDisplayColIdx,  // original col → display col index (for cut remapping)
+  } = useMemo(() => {
+    const allSeqs = alignment?.getSequences() ?? [];
+    const numCols = alignment?.getSequenceLength() ?? 0;
+
+    // ── Step 1: filter excluded rows ──────────────────────────────────────
     const excludedSet = new Set(excludedRows);
-    const allSeqs = alignment.getSequences(); // input order
     const kept: typeof allSeqs = [];
-    const mapping = new Map<number, number>();
+    const rowMapping = new Map<number, number>(); // orig → display
+    const displayToOrig: number[] = [];           // display → orig
+
     allSeqs.forEach((seq, origIdx) => {
       if (!excludedSet.has(origIdx)) {
-        mapping.set(origIdx, kept.length);
+        rowMapping.set(origIdx, kept.length);
+        displayToOrig.push(origIdx);
         kept.push(seq);
       }
     });
+
+    if (!alignment || kept.length === 0) {
+      const identity = new Map<number, number>();
+      allSeqs.forEach((_, i) => identity.set(i, i));
+      const colMap = Array.from({ length: numCols }, (_, i) => i);
+      return {
+        displayAlignment: alignment,
+        origToDisplayIdx: identity,
+        displayColMap: colMap,
+        origToDisplayColIdx: colMap,
+      };
+    }
+
+    // ── Step 2: find columns that are 100% gaps in the kept set ──────────
+    const gapOnlyCols = new Set<number>();
+    for (let c = 0; c < numCols; c++) {
+      const allGap = kept.every(seq => {
+        const ch = seq.sequence[c];
+        return ch === "-" || ch === "." || ch === undefined;
+      });
+      if (allGap) gapOnlyCols.add(c);
+    }
+
+    // ── Step 3: build column mapping ──────────────────────────────────────
+    // displayColMap[displayCol] = originalCol
+    const displayColMap: number[] = [];
+    const origToDisplayColIdx: number[] = new Array(numCols).fill(-1);
+    for (let c = 0; c < numCols; c++) {
+      if (!gapOnlyCols.has(c)) {
+        origToDisplayColIdx[c] = displayColMap.length;
+        displayColMap.push(c);
+      }
+    }
+
+    // ── Step 4: strip gap-only columns from each kept sequence ────────────
+    // Also stamp the original row index onto each sequence's annotations so
+    // it survives any sort order applied by AlignmentViewerHook.
+    const strippedSeqs: typeof kept = kept.map((seq, displayIdx) => ({
+      ...seq,
+      annotations: {
+        ...seq.annotations,
+        __origRowIdx__: displayToOrig[displayIdx],
+      },
+      sequence: displayColMap.map(c => seq.sequence[c] ?? "-").join(""),
+    }));
+
     const filtered = new Alignment({
       name: alignment.getName(),
-      sequencesAsInput: kept,
+      sequencesAsInput: strippedSeqs,
       supressParseTime: true,
     });
-    return { displayAlignment: filtered, origToDisplayIdx: mapping };
+
+    return {
+      displayAlignment: filtered,
+      origToDisplayIdx: rowMapping,
+      displayColMap,
+      origToDisplayColIdx,
+    };
   }, [alignment, excludedRows]);
 
   // Scroll the MSA viewport to center on a given original-index row
@@ -594,6 +650,46 @@ export default function App() {
     barplots
   ]);
 
+  // Remap cut positions from original column space → display column space
+  // (gap-only columns have been stripped, so indices shift)
+  const displayCutPositions = useMemo(() =>
+    cutPositions
+      .map(c => origToDisplayColIdx[c] ?? -1)
+      .filter(c => c >= 0),
+    [cutPositions, origToDisplayColIdx]
+  );
+  const displayCutPositionsB = useMemo(() =>
+    cutPositionsB
+      .map(c => origToDisplayColIdx[c] ?? -1)
+      .filter(c => c >= 0),
+    [cutPositionsB, origToDisplayColIdx]
+  );
+
+  // When the viewer fires onCutToggle it gives us a display-space column;
+  // translate back to original-space before storing in the reducer.
+  const handleCutToggleDisplay = useCallback((displayCol: number) => {
+    const origCol = displayColMap[displayCol] ?? displayCol;
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: activeLayer });
+  }, [activeLayer, displayColMap]);
+
+  const handleCutToggleBDisplay = useCallback((displayCol: number) => {
+    const origCol = displayColMap[displayCol] ?? displayCol;
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "B" });
+  }, [displayColMap]);
+
+  // Sidebar fires cut-toggle with original-space columns (from fragmentStats which
+  // use origToDisplayColIdx-remapped cuts) — but since the sidebar works from
+  // displayCutPositions, its values are already in display space. Translate back.
+  const handleSidebarCutToggleA = useCallback((displayCol: number) => {
+    const origCol = displayColMap[displayCol] ?? displayCol;
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "A" });
+  }, [displayColMap]);
+
+  const handleSidebarCutToggleB = useCallback((displayCol: number) => {
+    const origCol = displayColMap[displayCol] ?? displayCol;
+    dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "B" });
+  }, [displayColMap]);
+
   const renderedAlignment = useMemo(() => {
     return !displayAlignment
       ? undefined
@@ -631,13 +727,13 @@ export default function App() {
             highlightColumnRange={highlightColumnRange}
             highlightRows={displayHighlightRows}
             showFragmentCutRow={true}
-            cutPositions={cutPositions}
+            cutPositions={displayCutPositions}
             fragmentNames={fragmentNames}
-            onCutToggle={handleCutToggle}
+            onCutToggle={handleCutToggleDisplay}
             onFragmentRenamed={handleFragmentRenamed}
-            cutPositionsB={showRowB ? cutPositionsB : undefined}
+            cutPositionsB={showRowB ? displayCutPositionsB : undefined}
             fragmentNamesB={showRowB ? fragmentNamesB : undefined}
-            onCutToggleB={showRowB ? handleCutToggleB : undefined}
+            onCutToggleB={showRowB ? handleCutToggleBDisplay : undefined}
             onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
             activeLayer={activeLayer}
             onRowClick={handleSequenceSelect}
@@ -666,12 +762,12 @@ export default function App() {
     zoomLevel,
     cutPositions,
     fragmentNames,
-    cutPositionsB,
-    fragmentNamesB,
+    displayCutPositions,
+    displayCutPositionsB,
     showRowB,
     activeLayer,
-    handleCutToggle,
-    handleCutToggleB,
+    handleCutToggleDisplay,
+    handleCutToggleBDisplay,
     handleFragmentRenamed,
     handleFragmentRenamedB,
     handleSequenceSelect,
@@ -1085,12 +1181,12 @@ export default function App() {
           onRowExcludeToggle={handleToggleRowExcluded}
           onExcludeMultiple={handleExcludeMultiple}
           setMotifQueryRef={triggerSetMotifQuery}
-          cutPositions={cutPositions}
+          cutPositions={displayCutPositions}
           fragmentNames={fragmentNames}
-          cutPositionsB={showRowB ? cutPositionsB : undefined}
+          cutPositionsB={showRowB ? displayCutPositionsB : undefined}
           fragmentNamesB={showRowB ? fragmentNamesB : undefined}
-          onCutToggle={handleCutToggle}
-          onCutToggleB={showRowB ? handleCutToggleB : undefined}
+          onCutToggle={handleSidebarCutToggleA}
+          onCutToggleB={showRowB ? handleSidebarCutToggleB : undefined}
           numColumns={alignment.getSequenceLength()}
           onFragmentSelect={handleFragmentSelect}
           onFragmentRenamed={handleFragmentRenamed}
