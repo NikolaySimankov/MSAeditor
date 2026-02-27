@@ -443,6 +443,12 @@ export default function App() {
         ? rawSlice
         : rawSlice.replace(/[-\.]/g, "");
 
+      // Exclude sequences with >5 consecutive Xs unless keepFragmentsWithLongX is true
+      if (!keepFragmentsWithLongX && /X{6,}/i.test(subSeq)) {
+        skipped++;
+        return;
+      }
+
       // Skip sequences that are entirely gaps or too short to be meaningful
       const residueCount = rawSlice.replace(/[-\.]/g, "").length;
       if (residueCount < MIN_RESIDUES_FOR_EXPORT) {
@@ -549,7 +555,7 @@ export default function App() {
       return sequences.every((seq, seqIdx) => {
         if (excludedSet.has(seqIdx)) return true; // excluded rows don't count
         const slice = seq.sequence.slice(startCol, endCol + 1).replace(/[-\.]/g, "");
-        return /XXX/i.test(slice);
+        return /X{6,}/i.test(slice);
       });
     };
 

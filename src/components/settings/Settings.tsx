@@ -13,7 +13,7 @@ import {
 } from "../../common/MolecularStyles";
 import { LogoType, LogoTypeInstance } from "../../components/SequenceLogoHook";
 import { AlignmentLoadError, AlignmentLoader } from "../../common/AlignmentLoader";
-import { 
+import {
   InputBooleanSetting,
   InputMultiSelectSetting,
   InputNumberSetting,
@@ -43,52 +43,52 @@ interface ISettingsState {
 
   //numbers
   zoomLevel: number;
-  
+
   //barplots
   barplots: IPositionalBarplotDataSeries[];
-  
+
   //file handling
   alignment?: Alignment;
   alignmentLoading: boolean;
   alignmentLoadError?: AlignmentLoadError;
-} ;
+};
 
 
 //
 //
 //
-export default function useAV2Settings(props:{
+export default function useAV2Settings(props: {
   //caller needs to respond to this to hide the settings screen
-  requestSettingsClose: ()=>void;
+  requestSettingsClose: () => void;
   useUrlAndLocalstorage?: boolean;
-}){
+}) {
 
   const {
     requestSettingsClose,
     useUrlAndLocalstorage = false
   } = props;
 
-  const defaultGlobalSettings = useMemo(()=>{
+  const defaultGlobalSettings = useMemo(() => {
     return {
       alignmentType: AlignmentTypes.AMINOACID,
       aaColorScheme: AminoAcidColorSchemes.list[0],
       sortBy: SequenceSorter.INPUT,
       positionsToStyle: PositionsToStyle.ALL,
       residueColoring: ResidueColoring.LIGHT,
-    
+
       logoStyle: LogoType.LETTERS,
-    
+
       barplots: [
         PreconfiguredPositionalBarplots.Conservation,
         PreconfiguredPositionalBarplots.Gaps
       ] as IPositionalBarplotDataSeries[],
-    
+
       showAnnotations: true,
       showLogo: true,
       removeDuplicateSequences: true,
       keepMsaFormat: false,
       keepFragmentsWithLongX: false,
-      
+
       zoomLevel: 12,
     }
   }, []);
@@ -96,15 +96,15 @@ export default function useAV2Settings(props:{
   //
   //helper object - initialize settings props and prepare
   //                data to pass to input form 
-  const properties = useMemo(()=>{
+  const properties = useMemo(() => {
     function populateObj<T>(props: {
       propKey: string,
       stateKey: keyof typeof defaultGlobalSettings,
-      defaultVal: T, 
+      defaultVal: T,
       all: T[],
-      serialize: (v: T)=>string | undefined, 
-      deserialize: (s: string)=>T | undefined,
-    }){
+      serialize: (v: T) => string | undefined,
+      deserialize: (s: string) => T | undefined,
+    }) {
       const {
         propKey, stateKey, defaultVal, all, serialize, deserialize
       } = props;
@@ -112,9 +112,9 @@ export default function useAV2Settings(props:{
       let initCache = globalSettingsUrlLocalStorageManager.getCurrentDeserializedValue(
         propKey, deserialize
       );
-      if(!useUrlAndLocalstorage || 
-         initCache === undefined || 
-         !all.includes(initCache)){ //set default if not found or not valid
+      if (!useUrlAndLocalstorage ||
+        initCache === undefined ||
+        !all.includes(initCache)) { //set default if not found or not valid
         initCache = defaultVal;
       }
       return {
@@ -126,10 +126,12 @@ export default function useAV2Settings(props:{
         allPossibleValues: all,
         useUrlAndLocalstorage: useUrlAndLocalstorage,
         onChange: (newVal: any) => {
-          setState((prevState) => { return {
-            ...prevState,
-            [stateKey]: newVal
-          }})
+          setState((prevState) => {
+            return {
+              ...prevState,
+              [stateKey]: newVal
+            }
+          })
         }
       }
     }
@@ -137,48 +139,48 @@ export default function useAV2Settings(props:{
     const booleanHelper = {
       all: [true, false],
       serialize: (b: boolean) => {
-        return b ? 'true': 'false'
+        return b ? 'true' : 'false'
       },
       deserialize: (s: string) => {
-        return s.toUpperCase() === 'TRUE' ? true: false
+        return s.toUpperCase() === 'TRUE' ? true : false
       }
     }
 
     return {
       alignmentType: populateObj({
         propKey: "alignment-type", stateKey: "alignmentType",
-        defaultVal: defaultGlobalSettings.alignmentType, 
+        defaultVal: defaultGlobalSettings.alignmentType,
         all: AlignmentTypes.list,
-        serialize: AlignmentTypes.serialize, 
+        serialize: AlignmentTypes.serialize,
         deserialize: AlignmentTypes.deserialize
       }),
 
       aaColorScheme: populateObj({
-        propKey:  "aa-color-scheme", stateKey: "aaColorScheme",
-        defaultVal: defaultGlobalSettings.aaColorScheme, 
+        propKey: "aa-color-scheme", stateKey: "aaColorScheme",
+        defaultVal: defaultGlobalSettings.aaColorScheme,
         all: AminoAcidColorSchemes.list,
-        serialize: AminoAcidColorSchemes.serialize, 
+        serialize: AminoAcidColorSchemes.serialize,
         deserialize: AminoAcidColorSchemes.deserialize
       }),
       sortBy: populateObj({
-        propKey: "sort-by", stateKey: "sortBy", 
-        defaultVal: defaultGlobalSettings.sortBy, 
+        propKey: "sort-by", stateKey: "sortBy",
+        defaultVal: defaultGlobalSettings.sortBy,
         all: SequenceSorter.list,
-        serialize: SequenceSorter.serialize, 
+        serialize: SequenceSorter.serialize,
         deserialize: SequenceSorter.deserialize
       }),
       positionsToStyle: populateObj({
-        propKey: "positions-to-style", stateKey: "positionsToStyle", 
+        propKey: "positions-to-style", stateKey: "positionsToStyle",
         defaultVal: defaultGlobalSettings.positionsToStyle,
         all: PositionsToStyle.list,
-        serialize: PositionsToStyle.serialize, 
+        serialize: PositionsToStyle.serialize,
         deserialize: PositionsToStyle.deserialize
       }),
       residueColoring: populateObj({
         propKey: "residue-coloring", stateKey: "residueColoring",
         defaultVal: defaultGlobalSettings.residueColoring,
         all: ResidueColoring.list,
-        serialize: ResidueColoring.serialize, 
+        serialize: ResidueColoring.serialize,
         deserialize: ResidueColoring.deserialize
       }),
       showAnnotations: populateObj({
@@ -210,17 +212,17 @@ export default function useAV2Settings(props:{
         propKey: "logo-style", stateKey: "logoStyle",
         defaultVal: defaultGlobalSettings.logoStyle,
         all: LogoType.list,
-        serialize: LogoType.serialize, 
+        serialize: LogoType.serialize,
         deserialize: LogoType.deserialize
       }),
       zoomLevel: populateObj({
         propKey: "zoom-level", stateKey: "zoomLevel",
         defaultVal: defaultGlobalSettings.zoomLevel,
-        all: [...Array(15).keys()].map(m => m+6), //from 6-20
-        serialize: (n: number)=>{
+        all: [...Array(15).keys()].map(m => m + 6), //from 6-20
+        serialize: (n: number) => {
           return n.toString();
-        }, 
-        deserialize: (s: string)=>{
+        },
+        deserialize: (s: string) => {
           return !isNaN(+s) ? +s : 12 //default if it fails
         }
       })
@@ -229,14 +231,14 @@ export default function useAV2Settings(props:{
     defaultGlobalSettings,
     useUrlAndLocalstorage
   ]);
-  
+
   //
   // The barplots are a multi selector so they require a custom initialization
   // 
-  const barplots = useMemo(()=> {
+  const barplots = useMemo(() => {
     const propKey = "barplots";
     const defaultVals = defaultGlobalSettings.barplots;
-    const serialize = (vals: IPositionalBarplotDataSeries[])=>{
+    const serialize = (vals: IPositionalBarplotDataSeries[]) => {
       let toreturn = vals.map(
         v => PreconfiguredPositionalBarplots.serialize(v)!
       ).toSorted().join("|");
@@ -255,27 +257,29 @@ export default function useAV2Settings(props:{
       propKey, deserialize
     );
     let initialValues = defaultVals;
-    if(useUrlAndLocalstorage && initCacheVals !== undefined){ //check that all are valid
-      const allValid = initCacheVals.reduce((acc, cache)=>{
-        if(!all.includes(cache)) acc = false;
+    if (useUrlAndLocalstorage && initCacheVals !== undefined) { //check that all are valid
+      const allValid = initCacheVals.reduce((acc, cache) => {
+        if (!all.includes(cache)) acc = false;
         return acc;
       }, true);
-      if(allValid) initialValues = initCacheVals;
+      if (allValid) initialValues = initCacheVals;
     }
 
     return {
-      propKey: propKey, 
+      propKey: propKey,
       initialValues: initialValues,
-      defaultValues: defaultVals, 
+      defaultValues: defaultVals,
       allPossibleValues: all,
-      serialize: serialize, 
+      serialize: serialize,
       deserialize: deserialize,
       useUrlAndLocalstorage: useUrlAndLocalstorage,
       onChange: (newVals: IPositionalBarplotDataSeries[]) => {
-        setState((prevState) => { return {
-          ...prevState,
-          barplots: newVals
-        }});
+        setState((prevState) => {
+          return {
+            ...prevState,
+            barplots: newVals
+          }
+        });
       }
     }
   }, [
@@ -283,8 +287,8 @@ export default function useAV2Settings(props:{
     useUrlAndLocalstorage,
   ]);
 
-  useEffect(()=>{
-    const validPropKeys = Object.keys(properties).reduce((acc, key)=>{
+  useEffect(() => {
+    const validPropKeys = Object.keys(properties).reduce((acc, key) => {
       acc.push(
         properties[key as keyof typeof properties].propKey
       );
@@ -293,7 +297,7 @@ export default function useAV2Settings(props:{
 
     globalSettingsUrlLocalStorageManager.setValidSavePropKeys(validPropKeys)
   }, [
-    barplots, 
+    barplots,
     properties
   ]);
 
@@ -327,22 +331,26 @@ export default function useAV2Settings(props:{
   //
   const alignmentTypeChanged = useCallback((
     newAlignmentType: AminoAcidAlignmentTypeInstance
-  )=>{
+  ) => {
 
-    if(
+    if (
       !state.sortBy || !SequenceSorter.list.includes(state.sortBy)
-    ){
-      setState((prevState) => { return {
-        ...prevState,
-        alignmentType: newAlignmentType,
-        sortBy: properties.sortBy.defaultValue
-      }});
+    ) {
+      setState((prevState) => {
+        return {
+          ...prevState,
+          alignmentType: newAlignmentType,
+          sortBy: properties.sortBy.defaultValue
+        }
+      });
     }
-    else{
-      setState((prevState) => { return {
-        ...prevState,
-        alignmentType: newAlignmentType
-      }});
+    else {
+      setState((prevState) => {
+        return {
+          ...prevState,
+          alignmentType: newAlignmentType
+        }
+      });
     }
   }, [
     properties.sortBy.defaultValue,
@@ -360,21 +368,62 @@ export default function useAV2Settings(props:{
    ****************************************************************/
 
   const startAlignmentLoading = useCallback(() => {
-    setState((prevState) => { return {
-      ...prevState,
-      alignmentLoading: true
-    }});
+    setState((prevState) => {
+      return {
+        ...prevState,
+        alignmentLoading: true
+      }
+    });
   }, []);
   //
   // new alignment loaded
   //
-  const onAlignmentReceived = useCallback((alignment: Alignment) => {
-    setState((prevState) => { return {
-      ...prevState,
-      alignment: alignment,
-      alignmentLoading: false,
-      alignmentLoadError: undefined
-    }});
+  const onAlignmentReceived = useCallback((rawAlignment: Alignment) => {
+
+    // ── Fill gaps by X only in contiguous words of [X and '-'] with >3 Xs ──
+    // Only replace gaps by X in such words, leave other regions untouched.
+    const filledSeqs = rawAlignment.getSequences().map((seq) => {
+      const s = seq.sequence;
+      const chars = s.split("");
+      let i = 0;
+      while (i < chars.length) {
+        // Find start of a word (X or '-')
+        if (chars[i].toUpperCase() === 'X' || chars[i] === '-') {
+          let start = i;
+          let xCount = 0;
+          // Find end of word
+          while (i < chars.length && (chars[i].toUpperCase() === 'X' || chars[i] === '-')) {
+            if (chars[i].toUpperCase() === 'X') xCount++;
+            i++;
+          }
+          let end = i - 1;
+          // Only if word length > 3 and xCount > 3, fill gaps by X
+          if ((end - start + 1) > 3 && xCount > 3) {
+            for (let j = start; j <= end; j++) {
+              if (chars[j] === '-') chars[j] = 'X';
+            }
+          }
+        } else {
+          i++;
+        }
+      }
+      return { ...seq, sequence: chars.join("") };
+    });
+
+    const alignment = new Alignment({
+      name: rawAlignment.getName(),
+      sequencesAsInput: filledSeqs,
+      supressParseTime: true,
+    });
+
+    setState((prevState) => {
+      return {
+        ...prevState,
+        alignment: alignment,
+        alignmentLoading: false,
+        alignmentLoadError: undefined
+      }
+    });
     requestSettingsClose();
   }, [requestSettingsClose]);
 
@@ -382,11 +431,13 @@ export default function useAV2Settings(props:{
   // new alignment loading failed
   //
   const onAlignmentLoadError = useCallback((error: AlignmentLoadError) => {
-    setState((prevState) => { return {
-      ...prevState,
-      alignmentLoading: false,
-      alignmentLoadError: error
-    }});
+    setState((prevState) => {
+      return {
+        ...prevState,
+        alignmentLoading: false,
+        alignmentLoadError: error
+      }
+    });
   }, []);
 
 
@@ -399,7 +450,7 @@ export default function useAV2Settings(props:{
       <AlignmentFileDrop
         removeDuplicateSeqs={state.removeDuplicateSequences}
         alignmentLoaded={onAlignmentReceived}
-        onAlignmenLoadError={(e)=>{
+        onAlignmenLoadError={(e) => {
           onAlignmentLoadError(e);
           requestSettingsClose();
         }}
@@ -418,8 +469,8 @@ export default function useAV2Settings(props:{
   // only run a single time to load url if it is in the url  
   //
   const onceHappened = useRef<boolean>(false);
-  useEffect(()=>{
-    if (!onceHappened.current){
+  useEffect(() => {
+    if (!onceHappened.current) {
       onceHappened.current = true;
 
       //is there an alignment in the URL?
@@ -429,7 +480,7 @@ export default function useAV2Settings(props:{
       if (potentialUrl) {
         try {
           const url = new URL(potentialUrl);  //throws an exception 
-          if (url.protocol !== "http:" && url.protocol !== "https:"){
+          if (url.protocol !== "http:" && url.protocol !== "https:") {
             throw new Error(
               `URL protocol is "${url.protocol}" not "http:" or "https:"`
             );
@@ -444,23 +495,23 @@ export default function useAV2Settings(props:{
           );
         } catch (e) {
           console.error(
-            `Loading URL from parameter (${alignmentUrlName}="${potentialUrl}") failed:`, 
+            `Loading URL from parameter (${alignmentUrlName}="${potentialUrl}") failed:`,
             e
           );
           onAlignmentLoadError(
             new AlignmentLoadError(
-            "Alignment URL Parse Error", [{
-              name: "URL invalid",
-              message: `The alignment link in the URL is not a valid http or https
+              "Alignment URL Parse Error", [{
+                name: "URL invalid",
+                message: `The alignment link in the URL is not a valid http or https
               link (parameter="${alignmentUrlName}", link="${potentialUrl}").`
-            }]
-          ));
+              }]
+            ));
         }
       }
     }
   }, [
     onAlignmentLoadError,
-    onAlignmentReceived, 
+    onAlignmentReceived,
     startAlignmentLoading,
     state.removeDuplicateSequences,
   ]);
@@ -478,8 +529,8 @@ export default function useAV2Settings(props:{
    ****************************************************************/
 
 
-  const renderedErrors = useMemo(()=>{
-    if(state.alignmentLoadError){
+  const renderedErrors = useMemo(() => {
+    if (state.alignmentLoadError) {
       return (
         <div className={`load-error`}>
           <h3>
@@ -503,13 +554,13 @@ export default function useAV2Settings(props:{
     return undefined;
   }, [state.alignmentLoadError]);
 
-  
-  const renderedSettings = useMemo(()=>{
+
+  const renderedSettings = useMemo(() => {
     return (
       <div className={"settings-content"}>
 
         <h3 className="subheader">
-        Alignment Styling
+          Alignment Styling
         </h3>
         <div className="options-box">
 
@@ -519,21 +570,21 @@ export default function useAV2Settings(props:{
 
           <InputSelectSetting
             {...properties.sortBy}
-            currentValue={state.sortBy}/>
+            currentValue={state.sortBy} />
 
           <label htmlFor={properties.aaColorScheme.propKey}>
             Color Scheme:
           </label>
           <InputSelectSetting
             {...properties.aaColorScheme}
-            currentValue={state.aaColorScheme}/>
+            currentValue={state.aaColorScheme} />
 
           <label htmlFor={properties.residueColoring.propKey}>
             Residue Coloring:
           </label>
           <InputSelectSetting
             {...properties.residueColoring}
-            currentValue={state.residueColoring}/>
+            currentValue={state.residueColoring} />
 
 
           <label htmlFor={properties.positionsToStyle.propKey}>
@@ -541,7 +592,7 @@ export default function useAV2Settings(props:{
           </label>
           <InputSelectSetting
             {...properties.positionsToStyle}
-            currentValue={state.positionsToStyle}/>
+            currentValue={state.positionsToStyle} />
 
 
           <label htmlFor={properties.zoomLevel.propKey}>
@@ -551,11 +602,11 @@ export default function useAV2Settings(props:{
             {...properties.zoomLevel}
             currentValue={state.zoomLevel}
             minValue={5}
-            maxValue={20}/>
+            maxValue={20} />
         </div>
 
         <h3 className="subheader">
-        Analysis
+          Analysis
         </h3>
         <div className="options-box">
           <label htmlFor={barplots.propKey}>
@@ -563,14 +614,14 @@ export default function useAV2Settings(props:{
           </label>
           <InputMultiSelectSetting
             {...barplots}
-            currentValues={state.barplots}/>
-        
+            currentValues={state.barplots} />
+
           <label htmlFor={properties.logoStyle.propKey}>
             Sequence logo type:
           </label>
           <InputSelectSetting
             {...properties.logoStyle}
-            currentValue={state.showLogo 
+            currentValue={state.showLogo
               ? state.logoType
               : {
                 key: "hide-logo",
@@ -584,21 +635,25 @@ export default function useAV2Settings(props:{
               } satisfies LogoTypeInstance,
               ...LogoType.list
             ]}
-            onChange={(newLogoType)=>{
-              if(!newLogoType){ //hide-logo is selected - undefined in LogoType.deserialize
-                setState((prevState) => { return {
-                  ...prevState,
-                  showLogo: false
-                }});
+            onChange={(newLogoType) => {
+              if (!newLogoType) { //hide-logo is selected - undefined in LogoType.deserialize
+                setState((prevState) => {
+                  return {
+                    ...prevState,
+                    showLogo: false
+                  }
+                });
               }
-              else{
-                setState((prevState) => { return {
-                  ...prevState,
-                  showLogo: true,
-                  logoType: newLogoType
-                }});
+              else {
+                setState((prevState) => {
+                  return {
+                    ...prevState,
+                    showLogo: true,
+                    logoType: newLogoType
+                  }
+                });
               }
-            }}/>
+            }} />
 
 
           <label htmlFor={properties.showAnnotations.propKey}>
@@ -606,7 +661,7 @@ export default function useAV2Settings(props:{
           </label>
           <InputBooleanSetting
             {...properties.showAnnotations}
-            currentValue={state.showAnnotations}/>
+            currentValue={state.showAnnotations} />
           {/* //can be selected in dropdown
           <label htmlFor={properties.showLogo.propKey}>
             Show Logo:
@@ -624,11 +679,11 @@ export default function useAV2Settings(props:{
             {...properties.collapseUnalignedPositions}
             currentValue={state.collapseUnalignedPositions}/>
           */}
-  
+
         </div>
 
         <h3 className="subheader">
-        File Input
+          File Input
         </h3>
         <div className="options-box">
           <label htmlFor="file-loader">
@@ -647,12 +702,12 @@ export default function useAV2Settings(props:{
           </label>
           <InputBooleanSetting
             {...properties.removeDuplicateSequences}
-            currentValue={state.removeDuplicateSequences}/>
+            currentValue={state.removeDuplicateSequences} />
 
         </div>
 
         <h3 className="subheader">
-        File Output
+          File Output
         </h3>
         <div className="options-box">
 
@@ -661,14 +716,14 @@ export default function useAV2Settings(props:{
           </label>
           <InputBooleanSetting
             {...properties.keepMsaFormat}
-            currentValue={state.keepMsaFormat}/>
+            currentValue={state.keepMsaFormat} />
 
           <label htmlFor={properties.keepFragmentsWithLongX.propKey}>
             Keep fragments containing 3+ consecutive X residues (XXX):
           </label>
           <InputBooleanSetting
             {...properties.keepFragmentsWithLongX}
-            currentValue={state.keepFragmentsWithLongX}/>
+            currentValue={state.keepFragmentsWithLongX} />
 
         </div>
         {renderedErrors}
@@ -684,7 +739,7 @@ export default function useAV2Settings(props:{
     state,
     renderedErrors
   ]);
-  
+
   //return an object that includes the currently selected properties
   return {
     currentlySelectedProperties: state,
@@ -692,7 +747,7 @@ export default function useAV2Settings(props:{
     element: (
       <>
         <div className="settings-holder">
-          <div 
+          <div
             className={`outside-settings-box`}
             onMouseDown={requestSettingsClose}
           />
@@ -700,17 +755,17 @@ export default function useAV2Settings(props:{
             {/*renderedFileDropZone*/}
             <div className="settings-header">
               <h2>Settings</h2>
-              <button 
+              <button
                 className="button-link close"
-                onClick={(e)=>{
+                onClick={(e) => {
                   e.preventDefault();
                   requestSettingsClose();
                 }}>
-                  <img
-                    alt="Close Search Box" 
-                    width="16"
-                    height="16"
-                    src={`${process.env.PUBLIC_URL}/close.svg`}/>
+                <img
+                  alt="Close Search Box"
+                  width="16"
+                  height="16"
+                  src={`${process.env.PUBLIC_URL}/close.svg`} />
               </button>
             </div>
             {renderedSettings}
