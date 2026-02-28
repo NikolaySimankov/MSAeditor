@@ -65,6 +65,8 @@ interface IClosestResult {
   positions: IMotifPosition[];
   xPosInWindow: number;
   seqId: string;
+  /** 0–100 weighted robustness score based on exponential position weights */
+  robustness: number;
 }
 
 interface IPopupState extends IXCell {
@@ -75,12 +77,67 @@ interface IPopupState extends IXCell {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
+ * Exponential position weights for the ±5 context window.
+ * w(d) = 100 × r^d  where r is chosen so that w(5) = 10% and w(0) = 100%.
+ * The six weight values (d = 0..5) are: 100, 100, 56, 32, 18, 10  (%)
+ * (d=0 and d=1 share 100% per the spec; exact values below match the table.)
+ */
+const WINDOW_WEIGHTS: number[] = [100, 100, 56, 32, 18, 10]; // index = distance from X
+
+function getPositionWeight(distance: number): number {
+  const d = Math.abs(distance);
+  return (WINDOW_WEIGHTS[d] ?? 10) / 100; // clamp beyond window to 10%
+}
+
+/**
+ * Compute the weighted robustness score (0–100) for a candidate sequence
+ * versus the target in the ±5 window.
+ * Score = (sum of weights at matching positions) / (sum of weights at valid positions) × 100
+ */
+function computeRobustness(
+  targetSeq: string,
+  candidateSeq: string,
+  col: number,
+  winStart: number,
+  winEnd: number
+): number {
+  let weightedMatches = 0;
+  let weightedTotal   = 0;
+
+  for (let p = winStart; p <= winEnd; p++) {
+    if (p === col) continue;
+    const tL = targetSeq[p]?.toUpperCase();
+    const sL = candidateSeq[p]?.toUpperCase();
+    if (!tL || tL === "-" || tL === "." || tL === "X") continue;
+    if (!sL || sL === "-" || sL === ".") continue;
+    const w = getPositionWeight(p - col);
+    weightedTotal   += w;
+    if (tL === sL) weightedMatches += w;
+  }
+
+  if (weightedTotal === 0) return 0;
+  return Math.round((weightedMatches / weightedTotal) * 100);
+}
+
+/**
  * Find the closest sequence to the target row at `col` using a ±5 context window.
- * Scores by counting exact letter matches in the window (excluding the X position).
- * Returns per-position breakdown for the popup display.
+ * Ranks candidates by weighted score (exponential distance weights).
+ *
+ * Fix 1: Scores ALL candidates, sorts by score descending, then picks the
+ *   highest-scoring one that has a VALID residue (not gap/X) at `col`.
+ *   Previously the single best-scoring candidate was immediately rejected
+ *   if it had a gap at `col`, returning undefined even when runners-up
+ *   had perfectly good residues there.
+ *
+ * Fix 2: Uses `sortedOrigIndices` to map the display-space row index back
+ *   to the original alignment index before looking up the sequence ID.
+ *   Previously `allSeqs[bestRowIdx]` used the display-order index against
+ *   the original-order array, yielding the wrong sequence name whenever
+ *   the user had sorted or filtered the alignment.
  */
 function findClosestSequence(
   sequences: string[],
+  sortedOrigIndices: number[],
   targetRowIdx: number,
   col: number,
   alignment: Alignment
@@ -91,28 +148,33 @@ function findClosestSequence(
   const winEnd   = Math.min(seqLen - 1, col + WINDOW);
 
   const targetSeq = sequences[targetRowIdx];
-  let bestScore  = -1;
-  let bestRowIdx = -1;
 
+  // Score every candidate and collect them all
+  const scored: { score: number; rowIdx: number }[] = [];
   for (let r = 0; r < sequences.length; r++) {
     if (r === targetRowIdx) continue;
-    const seq = sequences[r];
-    let matches = 0;
-    for (let p = winStart; p <= winEnd; p++) {
-      if (p === col) continue;
-      const tL = targetSeq[p]?.toUpperCase();
-      const sL = seq[p]?.toUpperCase();
-      if (!tL || tL === "-" || tL === "." || tL === "X") continue;
-      if (!sL || sL === "-" || sL === ".") continue;
-      if (tL === sL) matches++;
+    const score = computeRobustness(targetSeq, sequences[r], col, winStart, winEnd);
+    scored.push({ score, rowIdx: r });
+  }
+
+  // Sort descending by score, then pick the best one with a valid residue at col
+  scored.sort((a, b) => b.score - a.score);
+
+  let bestRowIdx = -1;
+  let bestScore  = 0;
+  for (const { score, rowIdx } of scored) {
+    const res = sequences[rowIdx][col]?.toUpperCase();
+    if (res && res !== "-" && res !== "." && res !== "X") {
+      bestRowIdx = rowIdx;
+      bestScore  = score;
+      break;
     }
-    if (matches > bestScore) { bestScore = matches; bestRowIdx = r; }
   }
 
   if (bestRowIdx === -1) return undefined;
+
   const bestSeq = sequences[bestRowIdx];
-  const residue = bestSeq[col]?.toUpperCase();
-  if (!residue || residue === "-" || residue === "." || residue === "X") return undefined;
+  const residue = bestSeq[col].toUpperCase();
 
   // Build per-position breakdown
   const positions: IMotifPosition[] = [];
@@ -126,14 +188,50 @@ function findClosestSequence(
   }
   const xPosInWindow = col - winStart;
 
+  // Map display-space index → original alignment index for correct seqId lookup
+  const origIdx = sortedOrigIndices[bestRowIdx] ?? bestRowIdx;
   const allSeqs = alignment.getSequences();
-  const seqObj  = allSeqs[bestRowIdx];
+  const seqObj  = allSeqs[origIdx];
   const seqId   =
     (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ID] as string | undefined) ??
     (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] as string | undefined) ??
-    `seq${bestRowIdx + 1}`;
+    `seq${origIdx + 1}`;
 
-  return { residue, positions, xPosInWindow, seqId };
+  return { residue, positions, xPosInWindow, seqId, robustness: bestScore };
+}
+
+// ─── Robustness colour helper ─────────────────────────────────────────────────
+
+/**
+ * Maps a 0–100 robustness score to an RGB colour on the gradient:
+ *   0%  → red    #bf360c
+ *   50% → orange #f57c00
+ *  100% → green  #2e7d32
+ * Uses two linear segments (0→50 and 50→100) for a warm traffic-light look.
+ */
+function robustnessToColor(score: number): { bg: string; border: string; text: string } {
+  const s = Math.max(0, Math.min(100, score));
+
+  let r: number, g: number, b: number;
+  if (s <= 50) {
+    // red #bf360c → orange #f57c00
+    const t = s / 50;
+    r = Math.round(0xbf + t * (0xf5 - 0xbf));
+    g = Math.round(0x36 + t * (0x7c - 0x36));
+    b = Math.round(0x0c + t * (0x00 - 0x0c));
+  } else {
+    // orange #f57c00 → green #2e7d32
+    const t = (s - 50) / 50;
+    r = Math.round(0xf5 + t * (0x2e - 0xf5));
+    g = Math.round(0x7c + t * (0x7d - 0x7c));
+    b = Math.round(0x00 + t * (0x32 - 0x00));
+  }
+
+  const hex = `#${r.toString(16).padStart(2,"0")}${g.toString(16).padStart(2,"0")}${b.toString(16).padStart(2,"0")}`;
+  // Darken by ~15% for border / hover
+  const darken = (c: number) => Math.max(0, Math.round(c * 0.75));
+  const border = `#${darken(r).toString(16).padStart(2,"0")}${darken(g).toString(16).padStart(2,"0")}${darken(b).toString(16).padStart(2,"0")}`;
+  return { bg: hex, border, text: "#fff" };
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -224,7 +322,7 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   const handleCellClick = useCallback(
     (e: React.MouseEvent, cell: IXCell) => {
       e.stopPropagation();
-      const closest = findClosestSequence(sortedSequences, cell.displayRow, cell.displayCol, alignment);
+      const closest = findClosestSequence(sortedSequences, sortedOrigIndices, cell.displayRow, cell.displayCol, alignment);
       const cons = alignment.getConsensus().sequence[cell.displayCol]?.toUpperCase();
       const consensusResidue = cons && cons !== "-" && cons !== "." && cons !== "X" ? cons : undefined;
       setPopup({ ...cell, closest, consensusResidue });
@@ -375,12 +473,24 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
               <div className="x-option x-option-closest">
                 <div className="x-option-header">
                   <span className="x-option-label">Closest sequence</span>
-                  <span
-                    className="x-popup-residue x-popup-residue-closest"
-                    title={`Replace X with ${popup.closest.residue}`}
-                  >
-                    {popup.closest.residue}
-                  </span>
+                  <div className="x-option-header-right">
+                    <span
+                      className="x-robustness-badge"
+                      title="Weighted context match score (±5 residues, exponential distance weighting)"
+                      style={(() => {
+                        const c = robustnessToColor(popup.closest.robustness);
+                        return { background: c.bg, borderColor: c.border };
+                      })()}
+                    >
+                      {popup.closest.robustness}%
+                    </span>
+                    <span
+                      className="x-popup-residue x-popup-residue-closest"
+                      title={`Replace X with ${popup.closest.residue}`}
+                    >
+                      {popup.closest.residue}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Sequence ID */}
@@ -436,6 +546,10 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
 
                 <button
                   className="x-option-apply"
+                  style={(() => {
+                    const c = robustnessToColor(popup.closest.robustness);
+                    return { background: c.bg, borderColor: c.border };
+                  })()}
                   onClick={() => applyReplacement(popup.closest!.residue)}
                 >
                   Replace X → {popup.closest.residue}
