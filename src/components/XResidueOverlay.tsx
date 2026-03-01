@@ -65,7 +65,7 @@ interface IClosestResult {
   positions: IMotifPosition[];
   xPosInWindow: number;
   seqId: string;
-  /** 0–100 weighted robustness score based on exponential position weights */
+  /** 0–100 robustness score: starts at 100, subtracts penalties for mismatches/X/gaps (d=1→25% … d=5→5%), floored at 0 */
   robustness: number;
 }
 
@@ -77,22 +77,22 @@ interface IPopupState extends IXCell {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
- * Exponential position weights for the ±5 context window.
- * w(d) = 100 × r^d  where r is chosen so that w(5) = 10% and w(0) = 100%.
- * The six weight values (d = 0..5) are: 100, 100, 56, 32, 18, 10  (%)
- * (d=0 and d=1 share 100% per the spec; exact values below match the table.)
+ * Mismatch penalty for the ±5 context window.
+ * penalty(d) = (6 - d) × 5%  →  d=1→25%, d=2→20%, d=3→15%, d=4→10%, d=5→5%
+ * Applies to: mismatches, X in the target, and gaps in the candidate.
  */
-const WINDOW_WEIGHTS: number[] = [100, 100, 56, 32, 18, 10]; // index = distance from X
-
-function getPositionWeight(distance: number): number {
+function getMismatchPenalty(distance: number): number {
   const d = Math.abs(distance);
-  return (WINDOW_WEIGHTS[d] ?? 10) / 100; // clamp beyond window to 10%
+  if (d === 0 || d > 5) return 0;
+  return (6 - d) * 5; // percent points (e.g. 25 for d=1)
 }
 
 /**
- * Compute the weighted robustness score (0–100) for a candidate sequence
- * versus the target in the ±5 window.
- * Score = (sum of weights at matching positions) / (sum of weights at valid positions) × 100
+ * Compute the robustness score (0–100) for a candidate sequence.
+ * Starts at 100 and subtracts the mismatch penalty for every context position
+ * that is a mismatch, an X in the target, or a gap in the candidate.
+ * Gaps in the TARGET are skipped (no penalty — nothing to compare against).
+ * Floored at 0.
  */
 function computeRobustness(
   targetSeq: string,
@@ -101,22 +101,22 @@ function computeRobustness(
   winStart: number,
   winEnd: number
 ): number {
-  let weightedMatches = 0;
-  let weightedTotal   = 0;
+  let score = 100;
 
   for (let p = winStart; p <= winEnd; p++) {
     if (p === col) continue;
     const tL = targetSeq[p]?.toUpperCase();
     const sL = candidateSeq[p]?.toUpperCase();
-    if (!tL || tL === "-" || tL === "." || tL === "X") continue;
-    if (!sL || sL === "-" || sL === ".") continue;
-    const w = getPositionWeight(p - col);
-    weightedTotal   += w;
-    if (tL === sL) weightedMatches += w;
+    // Skip positions where the TARGET is gapped — nothing to compare against
+    if (!tL || tL === "-" || tL === ".") continue;
+    // Gap in the candidate counts as a mismatch (penalise truncated sequences)
+    const candidateIsGap = !sL || sL === "-" || sL === ".";
+    // X in the target always counts as a mismatch
+    const isMatch = !candidateIsGap && tL !== "X" && tL === sL;
+    if (!isMatch) score -= getMismatchPenalty(p - col);
   }
 
-  if (weightedTotal === 0) return 0;
-  return Math.round((weightedMatches / weightedTotal) * 100);
+  return Math.max(0, Math.round(score));
 }
 
 /**
@@ -234,6 +234,19 @@ function robustnessToColor(score: number): { bg: string; border: string; text: s
   return { bg: hex, border, text: "#fff" };
 }
 
+/**
+ * Returns true when `col` is part of a run of 4 or more consecutive X residues
+ * in the given sequence. Such positions are too ambiguous to fill reliably.
+ */
+function isInXXXXRun(seq: string, col: number): boolean {
+  const up = seq.toUpperCase();
+  let runStart = col;
+  while (runStart > 0 && up[runStart - 1] === "X") runStart--;
+  let runEnd = col;
+  while (runEnd < up.length - 1 && up[runEnd + 1] === "X") runEnd++;
+  return (runEnd - runStart + 1) >= 4;
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function XResidueOverlay(props: IXResidueOverlayProps) {
@@ -290,10 +303,14 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   // ── Check if a cell still has an unresolved X ─────────────────────────────
   const isUnresolvedX = useCallback(
     (displayRow: number, displayCol: number): boolean => {
-      const raw = sortedSequences[displayRow]?.[displayCol]?.toUpperCase();
+      const seq = sortedSequences[displayRow];
+      const raw = seq?.[displayCol]?.toUpperCase();
       if (raw !== "X") return false;
-      // Check if the user already replaced it locally
-      return !replacements.some(r => r.displayRow === displayRow && r.displayCol === displayCol);
+      // Already replaced by the user
+      if (replacements.some(r => r.displayRow === displayRow && r.displayCol === displayCol)) return false;
+      // Part of a XXXX+ run — not fillable
+      if (seq && isInXXXXRun(seq, displayCol)) return false;
+      return true;
     },
     [sortedSequences, replacements]
   );
