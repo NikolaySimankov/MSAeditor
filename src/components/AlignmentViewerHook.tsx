@@ -98,6 +98,10 @@ export type IAlignmentViewerProps = {
 
   /** When true, show %Identity and ID annotation columns alongside the index. */
   showDetailAnnotations?: boolean;
+
+  /** Called whenever the user fills (or un-fills) an X residue. Lifted so
+   *  App.tsx can include the replacements in save/export operations. */
+  onXReplacementsChange?: (replacements: IReplacement[]) => void;
 } & Partial<Readonly<typeof defaultProps>>;
 
 
@@ -225,6 +229,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     fragmentNamesB = {} as Record<string, string>,
     onCutToggleB,
     onFragmentRenamedB,
+    onXReplacementsChange,
     activeLayer = "A" as "A" | "B",
     onRowClick,
     onRowShiftClick,
@@ -379,6 +384,10 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
 
   // ── X-residue replacement state (lifted from XResidueOverlay so spreadsheet can react) ──
   const [xReplacements, setXReplacements] = useState<IReplacement[]>([]);
+  const handleXReplacementsChange = useCallback((next: IReplacement[]) => {
+    setXReplacements(next);
+    onXReplacementsChange?.(next);
+  }, [onXReplacementsChange]);
 
   // Reset when a new alignment is loaded
   useEffect(() => { setXReplacements([]); }, [alignment]);
@@ -997,7 +1006,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
                     xVirtId={`x_viewport_virtualization_${alignmentUUID}`}
                     yVirtId={`y_viewport_virtualization_${alignmentUUID}`}
                     replacements={xReplacements}
-                    onReplacementsChange={setXReplacements}
+                    onReplacementsChange={handleXReplacementsChange}
                   />
                 </>
               )

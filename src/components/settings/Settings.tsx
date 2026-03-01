@@ -40,6 +40,7 @@ interface ISettingsState {
   removeDuplicateSequences: boolean;
   keepMsaFormat: boolean;
   keepFragmentsWithLongX: boolean;
+  saveXFilledOnly: boolean;
 
   //numbers
   zoomLevel: number;
@@ -88,6 +89,7 @@ export default function useAV2Settings(props: {
       removeDuplicateSequences: true,
       keepMsaFormat: false,
       keepFragmentsWithLongX: false,
+      saveXFilledOnly: false,
 
       zoomLevel: 12,
     }
@@ -208,6 +210,11 @@ export default function useAV2Settings(props: {
         defaultVal: defaultGlobalSettings.keepFragmentsWithLongX,
         ...booleanHelper
       }),
+      saveXFilledOnly: populateObj({
+        propKey: "save-x-filled-only", stateKey: "saveXFilledOnly",
+        defaultVal: defaultGlobalSettings.saveXFilledOnly,
+        ...booleanHelper
+      }),
       logoStyle: populateObj({
         propKey: "logo-style", stateKey: "logoStyle",
         defaultVal: defaultGlobalSettings.logoStyle,
@@ -315,6 +322,7 @@ export default function useAV2Settings(props: {
     removeDuplicateSequences: properties.removeDuplicateSequences.initialValue,
     keepMsaFormat: properties.keepMsaFormat.initialValue,
     keepFragmentsWithLongX: properties.keepFragmentsWithLongX.initialValue,
+    saveXFilledOnly: properties.saveXFilledOnly.initialValue,
 
     logoType: properties.logoStyle.initialValue,
 
@@ -724,6 +732,13 @@ export default function useAV2Settings(props: {
           <InputBooleanSetting
             {...properties.keepFragmentsWithLongX}
             currentValue={state.keepFragmentsWithLongX} />
+
+          <label htmlFor={properties.saveXFilledOnly.propKey}>
+            When saving, only export filled sequences (skip original with X's):
+          </label>
+          <InputBooleanSetting
+            {...properties.saveXFilledOnly}
+            currentValue={state.saveXFilledOnly} />
 
         </div>
         {renderedErrors}

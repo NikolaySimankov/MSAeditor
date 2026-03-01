@@ -5,6 +5,7 @@ import {
   AlignmentViewer,
   IBarplotExposedProps
 } from "./components/AlignmentViewerHook";
+import { IReplacement } from "./components/XResidueOverlay";
 import { shallowEqual } from "react-redux";
 import useAV2Settings from "./components/settings/Settings";
 import { SequenceSidebar, IMotifHitInfo } from "./components/SequenceSidebar";
@@ -160,6 +161,9 @@ export default function App() {
   const canUndo = editHistory.past.length > 0;
   const canRedo = editHistory.future.length > 0;
 
+  /** X-residue replacements filled by the user — used during save/export. */
+  const [xReplacements, setXReplacements] = useState<IReplacement[]>([]);
+
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
   /** Whether the second (B) cut row is visible at all. */
@@ -194,6 +198,7 @@ export default function App() {
     barplots,
     keepMsaFormat,
     keepFragmentsWithLongX,
+    saveXFilledOnly,
   } = settings.currentlySelectedProperties;
 
   //const colorScheme = aaColorScheme;
@@ -204,6 +209,7 @@ export default function App() {
   useEffect(() => {
     if (alignment && alignment !== prevAlignmentRef.current) {
       dispatchEdit({ type: "RESET" });
+      setXReplacements([]);
     }
     prevAlignmentRef.current = alignment;
   }, [alignment]);
@@ -424,7 +430,8 @@ export default function App() {
   const MIN_RESIDUES_FOR_EXPORT = 30;
 
   const buildFastaForColumns = useCallback((
-    startCol: number, endCol: number, excludedSet: Set<number>
+    startCol: number, endCol: number, excludedSet: Set<number>,
+    appliedReplacements?: IReplacement[]
   ) => {
     if (!alignment) return "";
     const sequences = alignment.getSequences(sortBy);
@@ -438,7 +445,19 @@ export default function App() {
         `seq${seqIdx + 1}`;
 
       // Extract the column slice; optionally strip gap characters
-      const rawSlice = seq.sequence.slice(startCol, endCol + 1);
+      let rawSlice = seq.sequence.slice(startCol, endCol + 1);
+
+      // Apply user X-replacements if provided
+      if (appliedReplacements && appliedReplacements.length > 0) {
+        const arr = rawSlice.split("");
+        for (const r of appliedReplacements) {
+          if (r.displayRow === seqIdx && r.displayCol >= startCol && r.displayCol <= endCol) {
+            arr[r.displayCol - startCol] = r.residue;
+          }
+        }
+        rawSlice = arr.join("");
+      }
+
       const subSeq = keepMsaFormat
         ? rawSlice
         : rawSlice.replace(/[-\.]/g, "");
@@ -485,29 +504,37 @@ export default function App() {
     if (!alignment) return;
     const excludedSet = new Set(excludedRows);
     const numCols = alignment.getSequenceLength();
-    const content = buildFastaForColumns(0, numCols - 1, excludedSet);
-    const filename = `${alignment.getName().replace(/\.[^.]+$/, "")}.fa`;
+    const baseName = alignment.getName().replace(/\.[^.]+$/, "");
+    const contentOriginal = buildFastaForColumns(0, numCols - 1, excludedSet);
+    const contentFilled   = xReplacements.length > 0
+      ? buildFastaForColumns(0, numCols - 1, excludedSet, xReplacements)
+      : null;
+    const filename = `${baseName}.fa`;
 
-    // Try File System Access API to let user choose save location
-    if (typeof (window as any).showSaveFilePicker === "function") {
-      try {
-        const fileHandle = await (window as any).showSaveFilePicker({
-          suggestedName: filename,
-          types: [{
-            description: "FASTA file",
-            accept: { "text/plain": [".fa", ".fasta", ".a2m"] },
-          }],
-        });
-        const writable = await fileHandle.createWritable();
-        await writable.write(content);
-        await writable.close();
-        return;
-      } catch (err: any) {
-        if (err?.name === "AbortError") return;
-      }
+    // Build zip with original and/or filled versions
+    const hasFilled = contentFilled !== null;
+    const zipSave = new JSZip();
+    if (!saveXFilledOnly || !hasFilled) {
+      zipSave.file(filename, contentOriginal);
     }
-    downloadText(content, filename);
-  }, [alignment, excludedRows, buildFastaForColumns, downloadText]);
+    if (hasFilled) {
+      zipSave.file(filename.replace(/\.fa$/, "_filled.fa"), contentFilled!);
+    }
+    const fileCount = zipSave.length ?? Object.keys((zipSave as any).files).length;
+    // If only one file and no replacements, skip zip and download directly
+    if (!hasFilled) {
+      downloadText(contentOriginal, filename);
+    } else {
+      const zipBlob = await zipSave.generateAsync({ type: "blob" });
+      const zipName = filename.replace(/\.fa$/, "_sequences.zip");
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement("a");
+      a.href = url; a.download = zipName;
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  }, [alignment, excludedRows, xReplacements, saveXFilledOnly, buildFastaForColumns, downloadText]);
 
   const handleExportFragments = useCallback(async () => {
     if (!alignment) return;
@@ -571,11 +598,21 @@ export default function App() {
           for (const frag of frags) {
             if (isExcludedByName(frag.name)) continue;
             if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-            const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-            const fh = await folder.getFileHandle(buildFilename(frag.name), { create: true });
-            const writable = await (fh as any).createWritable();
-            await writable.write(content);
-            await writable.close();
+            const origContent   = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+            const filledContent = xReplacements.length > 0
+              ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
+              : null;
+            const writeFasta = async (cnt: string, fname: string) => {
+              const fh = await folder.getFileHandle(fname, { create: true });
+              const writable = await (fh as any).createWritable();
+              await writable.write(cnt); await writable.close();
+            };
+            if (!saveXFilledOnly || !filledContent) {
+              await writeFasta(origContent, buildFilename(frag.name));
+            }
+            if (filledContent) {
+              await writeFasta(filledContent, buildFilename(frag.name + "_filled"));
+            }
           }
         };
 
@@ -606,8 +643,16 @@ export default function App() {
       for (const frag of frags) {
         if (isExcludedByName(frag.name)) continue;
         if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-        const content = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-        zipFolder.file(buildFilename(frag.name), content);
+        const origContent   = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+        const filledContent = xReplacements.length > 0
+          ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
+          : null;
+        if (!saveXFilledOnly || !filledContent) {
+          zipFolder.file(buildFilename(frag.name), origContent);
+        }
+        if (filledContent) {
+          zipFolder.file(buildFilename(frag.name + "_filled"), filledContent);
+        }
       }
     };
 
@@ -766,6 +811,7 @@ export default function App() {
             fragmentNamesB={showRowB ? fragmentNamesB : undefined}
             onCutToggleB={showRowB ? handleCutToggleBDisplay : undefined}
             onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
+            onXReplacementsChange={setXReplacements}
             activeLayer={activeLayer}
             onRowClick={handleSequenceSelect}
             onRowShiftClick={handleRowShiftClick}
