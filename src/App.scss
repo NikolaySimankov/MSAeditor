@@ -438,6 +438,50 @@ body {
             }
           }
         }
+
+        /* Autofill X group */
+        .autofill-x-group {
+          order: 9;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+
+          .autofill-x-label {
+            font-size: 11px;
+            color: #555;
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            white-space: nowrap;
+          }
+
+          .autofill-x-input {
+            width: 42px;
+            font-size: 11px;
+            padding: 1px 3px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            text-align: center;
+            margin: 0 1px;
+
+            &:focus {
+              outline: none;
+              border-color: #7c83d1;
+            }
+          }
+
+          .autofill-x-btn {
+            background: #e8f5e9 !important;
+            border-color: #81c784 !important;
+            color: #2e7d32;
+            font-weight: 600;
+
+            &:hover:not(:disabled) {
+              background: #c8e6c9 !important;
+              border-color: #66bb6a !important;
+            }
+          }
+        }
       }
     }
   }
@@ -549,6 +593,7 @@ button.button-link {
     background: #bdbdbd;
   }
 }
+
 /* ── Active-layer selector buttons ── */
 .toolbar-label {
   font-size: 11px;

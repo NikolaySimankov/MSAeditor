@@ -5,7 +5,7 @@ import {
   AlignmentViewer,
   IBarplotExposedProps
 } from "./components/AlignmentViewerHook";
-import { IReplacement } from "./components/XResidueOverlay";
+import { IReplacement, findClosestSequence, isInXXXXRun } from "./components/XResidueOverlay";
 import { shallowEqual } from "react-redux";
 import useAV2Settings from "./components/settings/Settings";
 import { SequenceSidebar, IMotifHitInfo } from "./components/SequenceSidebar";
@@ -166,6 +166,9 @@ export default function App() {
   const canRedo = editHistory.future.length > 0;
 
   /** X-residue replacements filled by the user — used during save/export. */
+
+  // Autofill-X threshold (robustness % the user must set)
+  const [autofillThreshold, setAutofillThreshold] = useState<number>(70);
 
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
@@ -342,6 +345,39 @@ export default function App() {
       }));
     }
   }, [displayAlignment, origToDisplayIdx]);
+
+  // ── Autofill X handler ──────────────────────────────────────────────────
+  const handleAutofillX = useCallback(() => {
+    if (!displayAlignment) return;
+    const sequences = displayAlignment.getSequences(sortBy).map(s => s.sequence);
+    const sortedOrigIndices = displayAlignment.getSequences(sortBy).map((seq, idx) => {
+      const orig = seq.annotations["__origRowIdx__"];
+      return typeof orig === "number" ? orig : idx;
+    });
+    const seqLen = sequences[0]?.length ?? 0;
+    const numRows = sequences.length;
+    const newReplacements: IReplacement[] = [...xReplacements];
+    const existingSet = new Set(xReplacements.map(r => `${r.displayRow},${r.displayCol}`));
+
+    for (let row = 0; row < numRows; row++) {
+      const seq = sequences[row];
+      for (let col = 0; col < seqLen; col++) {
+        if (seq[col]?.toUpperCase() !== "X") continue;
+        if (existingSet.has(`${row},${col}`)) continue;
+        if (isInXXXXRun(seq, col)) continue;
+
+        const result = findClosestSequence(sequences, sortedOrigIndices, row, col, displayAlignment);
+        if (result && result.robustness >= autofillThreshold) {
+          newReplacements.push({ displayRow: row, displayCol: col, residue: result.residue });
+          existingSet.add(`${row},${col}`);
+        }
+      }
+    }
+
+    if (newReplacements.length !== xReplacements.length) {
+      dispatchEdit({ type: "SET_X_REPLACEMENTS", replacements: newReplacements });
+    }
+  }, [displayAlignment, sortBy, xReplacements, autofillThreshold]);
 
   // Scroll the MSA viewport to centre on a fragment column range
   const handleFragmentSelect = useCallback((startCol: number, endCol: number) => {
@@ -610,10 +646,10 @@ export default function App() {
               await writable.write(cnt); await writable.close();
             };
             if (!saveXFilledOnly || !filledContent) {
-              await writeFasta(origContent, buildFilename(frag.name));
+              await writeFasta(origContent, buildFilename(frag.name + "_original"));
             }
             if (filledContent) {
-              await writeFasta(filledContent, buildFilename(frag.name + "_filled"));
+              await writeFasta(filledContent, buildFilename(frag.name));
             }
           }
         };
@@ -1117,6 +1153,35 @@ export default function App() {
                   &#8631;
                 </button>
 
+                {/* Autofill X with threshold */}
+                {alignment && (
+                  <>
+                    <span className="toolbar-separator" />
+                    <div className="autofill-x-group">
+                      <label className="autofill-x-label" title="Minimum robustness score (0–100%) for auto-filling X residues">
+                        Threshold:
+                        <input
+                          type="number"
+                          className="autofill-x-input"
+                          min={0}
+                          max={100}
+                          value={autofillThreshold}
+                          onChange={(e) => setAutofillThreshold(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                        />
+                        %
+                      </label>
+                      <button
+                        className="button-link toolbar-btn autofill-x-btn"
+                        type="button"
+                        title={`Auto-fill all X residues whose closest-sequence robustness ≥ ${autofillThreshold}%`}
+                        onClick={handleAutofillX}
+                      >
+                        Autofill X
+                      </button>
+                    </div>
+                  </>
+                )}
+
                 <span className="toolbar-separator" />
 
                 <button
@@ -1156,10 +1221,12 @@ export default function App() {
     activeLayer,
     showRowB,
     showDetailAnnotations,
+    autofillThreshold,
     handleSave,
     handleExportFragments,
     handleUndo,
     handleRedo,
+    handleAutofillX,
   ]);
 
   return (

@@ -135,7 +135,7 @@ function computeRobustness(
  *   the original-order array, yielding the wrong sequence name whenever
  *   the user had sorted or filtered the alignment.
  */
-function findClosestSequence(
+export function findClosestSequence(
   sequences: string[],
   sortedOrigIndices: number[],
   targetRowIdx: number,
