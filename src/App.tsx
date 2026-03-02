@@ -31,7 +31,7 @@ interface IEditSnapshot {
   cutPositionsB: number[];
   fragmentNamesB: Record<string, string>;
   excludedRows: number[];
-
+  xReplacements: IReplacement[];
 }
 interface IEditHistory {
   past: IEditSnapshot[];
@@ -45,7 +45,8 @@ type EditAction =
   | { type: "UNDO" }
   | { type: "REDO" }
   | { type: "RESET" }
-  | { type: "RESET_LAYER_B" };
+  | { type: "RESET_LAYER_B" }
+  | { type: "SET_X_REPLACEMENTS"; replacements: IReplacement[] };
 
 function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
   const applyPresent = (next: IEditSnapshot): IEditHistory => ({
@@ -101,6 +102,8 @@ function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
       return initialEditHistory;
     case "RESET_LAYER_B":
       return applyPresent({ ...state.present, cutPositionsB: [], fragmentNamesB: {} });
+    case "SET_X_REPLACEMENTS":
+      return applyPresent({ ...state.present, xReplacements: action.replacements });
   }
 }
 const initialEditHistory: IEditHistory = {
@@ -111,6 +114,7 @@ const initialEditHistory: IEditHistory = {
     cutPositionsB: [],
     fragmentNamesB: {},
     excludedRows: [],
+    xReplacements: [],
   },
   future: [],
 };
@@ -157,12 +161,11 @@ export default function App() {
 
   // Edit history (cuts, fragment names, excluded rows)
   const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
-  const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows } = editHistory.present;
+  const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows, xReplacements } = editHistory.present;
   const canUndo = editHistory.past.length > 0;
   const canRedo = editHistory.future.length > 0;
 
   /** X-residue replacements filled by the user — used during save/export. */
-  const [xReplacements, setXReplacements] = useState<IReplacement[]>([]);
 
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
@@ -209,7 +212,6 @@ export default function App() {
   useEffect(() => {
     if (alignment && alignment !== prevAlignmentRef.current) {
       dispatchEdit({ type: "RESET" });
-      setXReplacements([]);
     }
     prevAlignmentRef.current = alignment;
   }, [alignment]);
@@ -506,7 +508,7 @@ export default function App() {
     const numCols = alignment.getSequenceLength();
     const baseName = alignment.getName().replace(/\.[^.]+$/, "");
     const contentOriginal = buildFastaForColumns(0, numCols - 1, excludedSet);
-    const contentFilled   = xReplacements.length > 0
+    const contentFilled = xReplacements.length > 0
       ? buildFastaForColumns(0, numCols - 1, excludedSet, xReplacements)
       : null;
     const filename = `${baseName}.fa`;
@@ -598,7 +600,7 @@ export default function App() {
           for (const frag of frags) {
             if (isExcludedByName(frag.name)) continue;
             if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-            const origContent   = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+            const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
             const filledContent = xReplacements.length > 0
               ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
               : null;
@@ -643,7 +645,7 @@ export default function App() {
       for (const frag of frags) {
         if (isExcludedByName(frag.name)) continue;
         if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-        const origContent   = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+        const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
         const filledContent = xReplacements.length > 0
           ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
           : null;
@@ -811,7 +813,8 @@ export default function App() {
             fragmentNamesB={showRowB ? fragmentNamesB : undefined}
             onCutToggleB={showRowB ? handleCutToggleBDisplay : undefined}
             onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
-            onXReplacementsChange={setXReplacements}
+            xReplacements={xReplacements}
+            onXReplacementsChange={(next) => dispatchEdit({ type: "SET_X_REPLACEMENTS", replacements: next })}
             activeLayer={activeLayer}
             onRowClick={handleSequenceSelect}
             onRowShiftClick={handleRowShiftClick}
@@ -843,6 +846,7 @@ export default function App() {
     displayCutPositionsB,
     showRowB,
     activeLayer,
+    xReplacements,
     handleCutToggleDisplay,
     handleCutToggleBDisplay,
     handleFragmentRenamed,

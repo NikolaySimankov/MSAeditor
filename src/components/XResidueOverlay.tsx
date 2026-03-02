@@ -145,7 +145,7 @@ function findClosestSequence(
   const WINDOW = 5;
   const seqLen = sequences[0]?.length ?? 0;
   const winStart = Math.max(0, col - WINDOW);
-  const winEnd   = Math.min(seqLen - 1, col + WINDOW);
+  const winEnd = Math.min(seqLen - 1, col + WINDOW);
 
   const targetSeq = sequences[targetRowIdx];
 
@@ -161,12 +161,12 @@ function findClosestSequence(
   scored.sort((a, b) => b.score - a.score);
 
   let bestRowIdx = -1;
-  let bestScore  = 0;
+  let bestScore = 0;
   for (const { score, rowIdx } of scored) {
     const res = sequences[rowIdx][col]?.toUpperCase();
     if (res && res !== "-" && res !== "." && res !== "X") {
       bestRowIdx = rowIdx;
-      bestScore  = score;
+      bestScore = score;
       break;
     }
   }
@@ -180,10 +180,10 @@ function findClosestSequence(
   const positions: IMotifPosition[] = [];
   for (let p = winStart; p <= winEnd; p++) {
     const tL = targetSeq[p]?.toUpperCase() ?? "-";
-    const sL = bestSeq[p]?.toUpperCase()  ?? "-";
+    const sL = bestSeq[p]?.toUpperCase() ?? "-";
     const isXPos = p === col;
     const isMatch = !isXPos && tL !== "-" && tL !== "." && tL !== "X"
-                    && sL !== "-" && sL !== "." && tL === sL;
+      && sL !== "-" && sL !== "." && tL === sL;
     positions.push({ targetLetter: tL, closestLetter: sL, isMatch, isXPos });
   }
   const xPosInWindow = col - winStart;
@@ -191,8 +191,8 @@ function findClosestSequence(
   // Map display-space index → original alignment index for correct seqId lookup
   const origIdx = sortedOrigIndices[bestRowIdx] ?? bestRowIdx;
   const allSeqs = alignment.getSequences();
-  const seqObj  = allSeqs[origIdx];
-  const seqId   =
+  const seqObj = allSeqs[origIdx];
+  const seqId =
     (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ID] as string | undefined) ??
     (seqObj?.annotations?.[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] as string | undefined) ??
     `seq${origIdx + 1}`;
@@ -227,10 +227,10 @@ function robustnessToColor(score: number): { bg: string; border: string; text: s
     b = Math.round(0x00 + t * (0x32 - 0x00));
   }
 
-  const hex = `#${r.toString(16).padStart(2,"0")}${g.toString(16).padStart(2,"0")}${b.toString(16).padStart(2,"0")}`;
+  const hex = `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
   // Darken by ~15% for border / hover
   const darken = (c: number) => Math.max(0, Math.round(c * 0.75));
-  const border = `#${darken(r).toString(16).padStart(2,"0")}${darken(g).toString(16).padStart(2,"0")}${darken(b).toString(16).padStart(2,"0")}`;
+  const border = `#${darken(r).toString(16).padStart(2, "0")}${darken(g).toString(16).padStart(2, "0")}${darken(b).toString(16).padStart(2, "0")}`;
   return { bg: hex, border, text: "#fff" };
 }
 
@@ -238,7 +238,7 @@ function robustnessToColor(score: number): { bg: string; border: string; text: s
  * Returns true when `col` is part of a run of 4 or more consecutive X residues
  * in the given sequence. Such positions are too ambiguous to fill reliably.
  */
-function isInXXXXRun(seq: string, col: number): boolean {
+export function isInXXXXRun(seq: string, col: number): boolean {
   const up = seq.toUpperCase();
   let runStart = col;
   while (runStart > 0 && up[runStart - 1] === "X") runStart--;
@@ -258,8 +258,8 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
 
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  const [hoveredCell, setHoveredCell]   = useState<IXCell | null>(null);
-  const [popup, setPopup]               = useState<IPopupState | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<IXCell | null>(null);
+  const [popup, setPopup] = useState<IPopupState | null>(null);
 
   // ── Scroll sync ────────────────────────────────────────────────────────────
   const [scrollState, setScrollState] = useState({ scrollX: 0, scrollY: 0 });
@@ -373,15 +373,15 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
 
   // ── Compute visible cell ranges for label rendering ───────────────────────
   const overlayEl = overlayRef.current;
-  const viewW   = overlayEl?.clientWidth  ?? 0;
-  const viewH   = overlayEl?.clientHeight ?? 0;
-  const seqLen  = sortedSequences[0]?.length ?? 0;
+  const viewW = overlayEl?.clientWidth ?? 0;
+  const viewH = overlayEl?.clientHeight ?? 0;
+  const seqLen = sortedSequences[0]?.length ?? 0;
   const numRows = sortedSequences.length;
 
   const firstVisCol = Math.max(0, Math.floor(scrollX / residueWidth));
-  const lastVisCol  = Math.min(seqLen  - 1, Math.ceil((scrollX + viewW) / residueWidth));
+  const lastVisCol = Math.min(seqLen - 1, Math.ceil((scrollX + viewW) / residueWidth));
   const firstVisRow = Math.max(0, Math.floor(scrollY / residueHeight));
-  const lastVisRow  = Math.min(numRows - 1, Math.ceil((scrollY + viewH) / residueHeight));
+  const lastVisRow = Math.min(numRows - 1, Math.ceil((scrollY + viewH) / residueHeight));
 
   // X label positions (only unresolved X cells)
   const xLabels: { key: string; x: number; y: number }[] = [];
@@ -440,7 +440,7 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
           style={{
             position: "absolute",
             left: r.displayCol * residueWidth - scrollX,
-            top:  r.displayRow * residueHeight - scrollY,
+            top: r.displayRow * residueHeight - scrollY,
             width: residueWidth, height: residueHeight,
             fontSize: labelFontSize,
             lineHeight: `${residueHeight}px`,
@@ -470,13 +470,19 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
       {/* Replacement popup */}
       {popup && (() => {
         const maxLeft = (overlayEl?.clientWidth ?? 400) - 310;
+        // Estimated popup height (title + two options + cancel)
+        const POPUP_EST_HEIGHT = 320;
+        const spaceBelow = viewH - (popup.cellY + residueHeight);
+        const popupTop = spaceBelow >= POPUP_EST_HEIGHT
+          ? popup.cellY + residueHeight + 6          // default: below the cell
+          : Math.max(0, popup.cellY - POPUP_EST_HEIGHT - 6); // flip: above the cell
         return (
           <div
             className="x-popup"
             style={{
               position: "absolute",
               left: Math.max(0, Math.min(popup.cellX, maxLeft)),
-              top: popup.cellY + residueHeight + 6,
+              top: popupTop,
               pointerEvents: "auto",
             }}
             onMouseDown={(e) => e.stopPropagation()}

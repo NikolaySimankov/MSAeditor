@@ -405,8 +405,10 @@ export default function useAV2Settings(props: {
             i++;
           }
           let end = i - 1;
-          // Only if word length > 3 and xCount > 3, fill gaps by X
-          if ((end - start + 1) > 3 && xCount > 3) {
+          // Promote gaps→X if word contains at least 3 X's and at least one gap
+          const wordLen = end - start + 1;
+          const gapCount = wordLen - xCount;
+          if (xCount >= 3 && gapCount > 0) {
             for (let j = start; j <= end; j++) {
               if (chars[j] === '-') chars[j] = 'X';
             }

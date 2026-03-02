@@ -48,7 +48,7 @@ import { MSABlocksAndLetters } from "./msa-blocks-and-letters/MSABlocksAndLetter
 import { getCachedCanvasGenerators } from "./msa-blocks-and-letters/MSABlockGenerator";
 import { AlignmentSpreadsheet, IAlignmentSpreadsheetProps } from "./alignment-metadata/AlignmentSpreadsheetHook";
 import { FragmentCutRow } from "./FragmentCutRow";
-import { XResidueOverlay, IReplacement } from "./XResidueOverlay";
+import { XResidueOverlay, IReplacement, isInXXXXRun } from "./XResidueOverlay";
 import { setWorldOffset } from "../redux/VirtualizationReducers";
 
 
@@ -101,6 +101,8 @@ export type IAlignmentViewerProps = {
 
   /** Called whenever the user fills (or un-fills) an X residue. Lifted so
    *  App.tsx can include the replacements in save/export operations. */
+  /** Current X replacements from undo/redo history (App.tsx). Synced into internal state. */
+  xReplacements?: IReplacement[];
   onXReplacementsChange?: (replacements: IReplacement[]) => void;
 } & Partial<Readonly<typeof defaultProps>>;
 
@@ -229,6 +231,7 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
     fragmentNamesB = {} as Record<string, string>,
     onCutToggleB,
     onFragmentRenamedB,
+    xReplacements: xReplacementsProp,
     onXReplacementsChange,
     activeLayer = "A" as "A" | "B",
     onRowClick,
@@ -382,15 +385,20 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
       .map((iseq) => iseq.annotations)
   }, [alignment, sortBy]);
 
-  // ── X-residue replacement state (lifted from XResidueOverlay so spreadsheet can react) ──
-  const [xReplacements, setXReplacements] = useState<IReplacement[]>([]);
+  // ── X-residue replacement state ──────────────────────────────────────────────
+  // Source of truth is App.tsx (undo/redo reducer). Internal state mirrors it
+  // so the overlay and spreadsheet column re-render on every change incl. undo.
+  const [xReplacements, setXReplacements] = useState<IReplacement[]>(
+    xReplacementsProp ?? []
+  );
+  useEffect(() => {
+    setXReplacements(xReplacementsProp ?? []);
+  }, [xReplacementsProp]);
+
   const handleXReplacementsChange = useCallback((next: IReplacement[]) => {
     setXReplacements(next);
     onXReplacementsChange?.(next);
   }, [onXReplacementsChange]);
-
-  // Reset when a new alignment is loaded
-  useEffect(() => { setXReplacements([]); }, [alignment]);
 
   // Scroll the MSA horizontally to centre on a given display column
   const scrollToDisplayCol = useCallback((displayCol: number) => {
@@ -799,9 +807,9 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
           key: "hasx",
           initialColumnName: "X?",
           initiallyPinned: true,
-          // rawData is the display-row index; real computation is in cellRenderer so it
-          // reacts to xReplacements without rebuilding the whole spreadsheetData memo.
-          rawData: seqs.map((_, idx) => idx),
+          // rawData provides representative strings for auto-width sizing;
+          // real computation is in cellRenderer so it reacts to xReplacements.
+          rawData: seqs.map((_, idx) => `${(identities[idx] * 100).toFixed(1)}%`),
           cellRenderer: (rowIdx: number, _data: any) => {
             const seq = seqs[rowIdx];
             if (!seq) return null;
@@ -810,8 +818,12 @@ export function AlignmentViewer(props: IAlignmentViewerProps) {
             for (let c = 0; c < seq.sequence.length; c++) {
               if (seq.sequence[c]?.toUpperCase() === "X") allXCols.push(c);
             }
+            // Remove cols that are part of long X runs (4+ consecutive) — not fillable
+            const fillableXCols = allXCols.filter(
+              c => !isInXXXXRun(seq.sequence, c)
+            );
             // Remove cols already replaced by the user
-            const remainingXCols = allXCols.filter(
+            const remainingXCols = fillableXCols.filter(
               c => !xReplacements.some(r => r.displayRow === rowIdx && r.displayCol === c)
             );
             if (remainingXCols.length === 0) {
