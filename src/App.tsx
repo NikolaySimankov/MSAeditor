@@ -605,8 +605,7 @@ export default function App() {
     const fragsA = buildFrags(cutPositions, fragmentNames);
     const fragsB = showRowB ? buildFrags(cutPositionsB, fragmentNamesB) : [];
 
-    const allFragNames = [...fragsA, ...fragsB]
-      .map(f => f.name.trim()).filter(n => n.toUpperCase() !== "X");
+    const allFragNames = [...fragsA, ...fragsB].map(f => f.name.trim()).filter(n => n.toUpperCase() !== "X");
     const nameCounts = allFragNames.reduce((acc, n) => { acc[n] = (acc[n] ?? 0) + 1; return acc; }, {} as Record<string, number>);
     const duplicateNames = Object.keys(nameCounts).filter(n => nameCounts[n] > 1);
     if (duplicateNames.length > 0) {
@@ -620,6 +619,90 @@ export default function App() {
       `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
 
     const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
+
+    /**
+     * Build a TSV cleavage-site table.
+     *
+     * Columns: filename | FragA/FragB | FragB/FragC | …
+     * Rows: one per non-excluded sequence (gaps stripped).
+     *   Cell = last-5-residues-of-left-frag / first-residue-of-right-frag
+     *   Blank when the sequence has no non-gap residues on either side of the cut.
+     *
+     * "X" fragments and fragments excluded by name are still used as neighbours
+     * (the cut is between real fragments too), but their own column is shown.
+     * Cuts between two fragments that are both X-excluded have no column.
+     */
+    /**
+     * Build a single TSV cleavage-site table combining Row A and (optionally) Row B.
+     * Row A cut-site columns come first, then Row B columns.
+     * Each data row is one sequence; the filename column uses baseName.
+     */
+    const buildCleavageSiteTable = (
+      fragsA: Array<{ name: string; startCol: number; endCol: number }>,
+      fragsB: Array<{ name: string; startCol: number; endCol: number }>
+    ): string => {
+      type CutPair = {
+        header: string;
+        leftFrag: typeof fragsA[0];
+        rightFrag: typeof fragsA[0];
+      };
+
+      const makePairs = (frags: typeof fragsA): CutPair[] => {
+        const pairs: CutPair[] = [];
+        for (let i = 0; i < frags.length - 1; i++) {
+          const left = frags[i];
+          const right = frags[i + 1];
+          if (isExcludedByName(left.name) && isExcludedByName(right.name)) continue;
+          pairs.push({ header: `${left.name}/${right.name}`, leftFrag: left, rightFrag: right });
+        }
+        return pairs;
+      };
+
+      const pairsA = makePairs(fragsA);
+      const pairsB = makePairs(fragsB);
+      const allPairs = [...pairsA, ...pairsB];
+      if (allPairs.length === 0) return "";
+
+      const sequences = alignment!.getSequences(sortBy);
+      const tsv: string[][] = [];
+      tsv.push(["filename", ...allPairs.map(p => p.header)]);
+
+      sequences.forEach((seq, seqIdx) => {
+        if (excludedSet.has(seqIdx)) return;
+
+        // Apply X replacements to the full sequence string
+        let fullSeq = seq.sequence;
+        if (xReplacements.length > 0) {
+          const arr = fullSeq.split("");
+          for (const r of xReplacements) {
+            if (r.displayRow === seqIdx) arr[r.displayCol] = r.residue;
+          }
+          fullSeq = arr.join("");
+        }
+
+        const cells: string[] = [baseName];
+        let hasAnyData = false;
+
+        for (const { leftFrag, rightFrag } of allPairs) {
+          const leftResidues = fullSeq.slice(leftFrag.startCol, leftFrag.endCol + 1).replace(/[-\.]/g, "");
+          const rightResidues = fullSeq.slice(rightFrag.startCol, rightFrag.endCol + 1).replace(/[-\.]/g, "");
+          const last5 = leftResidues.slice(-5);
+          const first1 = rightResidues.slice(0, 1);
+
+          if (!last5 || !first1) {
+            cells.push("");
+          } else {
+            cells.push(`${last5}/${first1}`);
+            hasAnyData = true;
+          }
+        }
+
+        if (hasAnyData) tsv.push(cells);
+      });
+
+      if (tsv.length <= 1) return "";
+      return tsv.map(row => row.join("\t")).join("\n");
+    };
 
     /** Returns true if every non-excluded sequence in the range has 3+ consecutive X. */
     const fragmentHasLongX = (startCol: number, endCol: number): boolean => {
@@ -664,6 +747,14 @@ export default function App() {
 
         await writeFrags(fragsA, dirHandle);
         await writeFrags(fragsB, dirHandle);
+
+        // Write combined cleavage-site table
+        const table = buildCleavageSiteTable(fragsA, fragsB);
+        if (table) {
+          const fh = await dirHandle.getFileHandle(`${baseName}_cleavage_sites.tsv`, { create: true });
+          const writable = await (fh as any).createWritable();
+          await writable.write(table); await writable.close();
+        }
         return;
       } catch (err: any) {
         if (err?.name === "AbortError") return;
@@ -697,6 +788,10 @@ export default function App() {
 
     addFragsToZip(fragsA, root);
     addFragsToZip(fragsB, root);
+
+    // Add combined cleavage-site table to ZIP
+    const table = buildCleavageSiteTable(fragsA, fragsB);
+    if (table) root.file(`${baseName}_cleavage_sites.tsv`, table);
 
     const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
@@ -803,33 +898,23 @@ export default function App() {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "B" });
   }, [displayColMap]);
 
-  // Rename handlers — must live after displayColMap is computed.
-  // Both the cuts row and sidebar fire with display-space keys; remap to original-space.
   const handleFragmentRenamed = useCallback((displayKey: string, name: string) => {
-    const cutKey = displayKey === "end"
-      ? "end"
-      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    const cutKey = displayKey === "end" ? "end" : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
     dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
   }, [displayColMap]);
 
   const handleFragmentRenamedB = useCallback((displayKey: string, name: string) => {
-    const cutKey = displayKey === "end"
-      ? "end"
-      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    const cutKey = displayKey === "end" ? "end" : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
     dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
   }, [displayColMap]);
 
   const handleSidebarFragmentRenamed = useCallback((displayKey: string, name: string) => {
-    const cutKey = displayKey === "end"
-      ? "end"
-      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    const cutKey = displayKey === "end" ? "end" : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
     dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
   }, [displayColMap]);
 
   const handleSidebarFragmentRenamedB = useCallback((displayKey: string, name: string) => {
-    const cutKey = displayKey === "end"
-      ? "end"
-      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    const cutKey = displayKey === "end" ? "end" : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
     dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
   }, [displayColMap]);
 
