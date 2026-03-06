@@ -212,6 +212,14 @@ export default function App() {
   /** Whether the second (B) cut row is visible at all. */
   const [showRowB, setShowRowB] = useState<boolean>(false);
 
+  /** Ref for the hidden session-file input. */
+  const sessionFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  /** Warning shown when the loaded session's alignment checksum doesn't match. */
+  const [sessionChecksumWarning, setSessionChecksumWarning] = useState<{
+    proceed: () => void;
+  } | null>(null);
+
   /** Hide the settings panel. Passed to `useAV2Settings` as the close callback. */
   const hideSettingsFn = useCallback(() => {
     setState({
@@ -628,6 +636,91 @@ export default function App() {
     URL.revokeObjectURL(url);
   }, []);
 
+  /** Fast non-cryptographic checksum: sum of char codes of all sequence strings. */
+  const computeAlignmentChecksum = useCallback((): number => {
+    if (!alignment) return 0;
+    let sum = 0;
+    for (const seq of alignment.getSequences()) {
+      for (let i = 0; i < seq.sequence.length; i++) {
+        sum = (sum + seq.sequence.charCodeAt(i)) & 0xffffffff;
+      }
+    }
+    return sum;
+  }, [alignment]);
+
+  const handleSaveSession = useCallback(() => {
+    if (!alignment) return;
+    const session = {
+      version: 1,
+      alignmentName: alignment.getName(),
+      alignmentChecksum: computeAlignmentChecksum(),
+      editState: editHistory.present,
+      viewState: {
+        showRowB,
+        activeLayer,
+        autofillThreshold,
+      },
+    };
+    const baseName = alignment.getName().replace(/\.[^.]+$/, "");
+    downloadText(JSON.stringify(session, null, 2), `${baseName}.msawork`);
+  }, [alignment, computeAlignmentChecksum, editHistory.present, showRowB, activeLayer, autofillThreshold, downloadText]);
+
+  const applySession = useCallback((session: any) => {
+    const es = session.editState;
+    dispatchEdit({ type: "RESET" });
+    // Restore cut positions layer A
+    for (const col of (es.cutPositions ?? [])) {
+      dispatchEdit({ type: "TOGGLE_CUT", afterCol: col, layer: "A" });
+    }
+    // Restore cut positions layer B
+    for (const col of (es.cutPositionsB ?? [])) {
+      dispatchEdit({ type: "TOGGLE_CUT", afterCol: col, layer: "B" });
+    }
+    // Restore fragment names A
+    for (const [key, name] of Object.entries(es.fragmentNames ?? {})) {
+      dispatchEdit({ type: "RENAME_FRAGMENT", cutKey: key, name: name as string, layer: "A" });
+    }
+    // Restore fragment names B
+    for (const [key, name] of Object.entries(es.fragmentNamesB ?? {})) {
+      dispatchEdit({ type: "RENAME_FRAGMENT", cutKey: key, name: name as string, layer: "B" });
+    }
+    // Restore excluded rows
+    for (const rowIdx of (es.excludedRows ?? [])) {
+      dispatchEdit({ type: "TOGGLE_ROW_EXCLUDED", rowIdx });
+    }
+    // Restore X replacements
+    if (es.xReplacements?.length) {
+      dispatchEdit({ type: "SET_X_REPLACEMENTS", replacements: es.xReplacements });
+    }
+    // Restore view state
+    const vs = session.viewState ?? {};
+    if (vs.showRowB) setShowRowB(true);
+    if (vs.activeLayer) setActiveLayer(vs.activeLayer);
+    if (typeof vs.autofillThreshold === "number") setAutofillThreshold(vs.autofillThreshold);
+  }, []);
+
+  const handleLoadSession = useCallback((file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const session = JSON.parse(e.target?.result as string);
+        if (!session?.version || !session?.editState) {
+          alert("Invalid session file.");
+          return;
+        }
+        const currentChecksum = computeAlignmentChecksum();
+        if (currentChecksum !== session.alignmentChecksum) {
+          setSessionChecksumWarning({ proceed: () => applySession(session) });
+        } else {
+          applySession(session);
+        }
+      } catch {
+        alert("Could not parse session file.");
+      }
+    };
+    reader.readAsText(file);
+  }, [computeAlignmentChecksum, applySession]);
+
   /**
    * Save the full (non-fragmented) alignment as a FASTA file.
    *
@@ -918,6 +1011,16 @@ export default function App() {
       // Add combined cleavage-site table to ZIP
       const table = buildCleavageSiteTable(fragsA, fragsB);
       if (table) root.file(`${baseName}_cleavage_sites.tsv`, table);
+
+      // Save session file into the ZIP
+      const session = {
+        version: 1,
+        alignmentName: alignment!.getName(),
+        alignmentChecksum: computeAlignmentChecksum(),
+        editState: editHistory.present,
+        viewState: { showRowB, activeLayer, autofillThreshold },
+      };
+      root.file(`${baseName}.msawork`, JSON.stringify(session, null, 2));
 
       const blob = await zip.generateAsync({ type: "blob" });
       const url = URL.createObjectURL(blob);
@@ -1339,6 +1442,40 @@ export default function App() {
                 {alignment && (
                   <>
                     <span className="toolbar-separator" />
+                    <button
+                      className="button-link toolbar-btn"
+                      type="button"
+                      title="Save session (.msawork) — preserves all cuts, fragment names, and excluded rows"
+                      onClick={handleSaveSession}
+                    >
+                      💾 Session
+                    </button>
+                  </>
+                )}
+
+                <button
+                  className="button-link toolbar-btn"
+                  type="button"
+                  title={alignment ? "Load session (.msawork)" : "Load an alignment first, then load a session"}
+                  onClick={() => sessionFileInputRef.current?.click()}
+                >
+                  📂 Session
+                </button>
+                <input
+                  ref={sessionFileInputRef}
+                  type="file"
+                  accept=".msawork,application/json"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleLoadSession(file);
+                    e.target.value = "";
+                  }}
+                />
+
+                {alignment && (
+                  <>
+                    <span className="toolbar-separator" />
                     <span className="toolbar-label">Active row:</span>
                     <button
                       className={`button-link toolbar-btn layer-btn${activeLayer === "A" ? " layer-btn-active" : ""}`}
@@ -1632,6 +1769,38 @@ export default function App() {
           </div>
         );
       })()}
+
+      {sessionChecksumWarning && (
+        <div className="confirm-overlay" onClick={() => setSessionChecksumWarning(null)}>
+          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+            <p><strong>Alignment mismatch</strong></p>
+            <p>
+              The session file was saved with a different alignment than the one
+              currently loaded. Cut positions may no longer correspond to the
+              correct columns.
+            </p>
+            <p>Load the session anyway?</p>
+            <div className="confirm-buttons">
+              <button
+                className="confirm-btn confirm-yes confirm-warn"
+                onClick={() => {
+                  const proceed = sessionChecksumWarning.proceed;
+                  setSessionChecksumWarning(null);
+                  proceed();
+                }}
+              >
+                Load anyway
+              </button>
+              <button
+                className="confirm-btn confirm-no"
+                onClick={() => setSessionChecksumWarning(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {duplicateFragWarning && (
         <div className="confirm-overlay" onClick={() => setDuplicateFragWarning(null)}>
