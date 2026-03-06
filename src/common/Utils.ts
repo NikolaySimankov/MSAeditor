@@ -1,5 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-
 /**
  * Convert any valid color string into a hex code and RGB
  * value using the built in browser converter.
@@ -51,39 +49,6 @@ export function generateUUIDv4() {
 }
 
 /**
- * Custom state function that enables a function call only
- * after the state has been updated. Necessary when attempting
- * to track the mouse movement in e.g., the minimap - otherwise 
- * redux store is updated and new props are generated / passed 
- * before the state registers.
- * taken directly from https://stackoverflow.com/questions/54954091
- * @param initialState 
- * @returns 
- */
-export function useStateCallback<T>(
-  initialState: T
-): [T, (state: T, cb?: (state: T) => void) => void] {
-  const [state, setState] = useState(initialState);
-  const cbRef = useRef<((state: T) => void) | undefined>(undefined); // init mutable ref container for callbacks
-
-  const setStateCallback = useCallback((state: T, cb?: (state: T) => void) => {
-    cbRef.current = cb; // store current, passed callback in ref
-    setState(state);
-  }, []); // keep object reference stable, exactly like `useState`
-
-  useEffect(() => {
-    // cb.current is `undefined` on initial render,
-    // so we only invoke callback on state *updates*
-    if (cbRef.current) {
-      cbRef.current(state);
-      cbRef.current = undefined; // reset callback after execution
-    }
-  }, [state]);
-
-  return [state, setStateCallback];
-}
-
-/**
  * Creates an object composed of keys generated from the results of
  * running each element of collection through fn. The corresponding
  * value of each key is an array of the elements responsible for
@@ -118,37 +83,6 @@ export type ArrayOneOrMore<T> = {
 } & Array<T>;
 
 /**
- * Convert a string to a boolean or number if possible, otherwise
- * return the string.
- * @param val 
- * @returns 
- */
-function strToNumberBooleanString(val: string){
-  if (['TRUE', 'FALSE'].includes(val.toUpperCase())){
-    return val.toUpperCase() === 'TRUE';
-  }
-  if(+val){ return +val; }
-  return val;
-}
-
-/**
- * Get all the parameters in the URL. Taken from:
- * https://stackoverflow.com/questions/979975
- */
-export function getURLParameters() {
-  return window.location.search
-    .substring(1)
-    .split("&")
-    .map((v) => v.split("="))
-    .reduce(
-      (map, [key, value]) => map.set(
-        key, decodeURIComponent(value))//strToNumberBooleanString( decodeURIComponent(value)) )
-      ,
-      new Map<string, string>()// | boolean | number>()
-    );
-}
-
-/**
  * Get an Error that represents a parser problem
  */
 export function getParseError(parserName: string, errorMessage: string): Error {
@@ -164,7 +98,7 @@ export function getParseError(parserName: string, errorMessage: string): Error {
  * @param endIdx 
  * @returns 
  */
-export function startEndIdxToArray(startIdx: number, endIdx: number){
+export function startEndIdxToArray(startIdx: number, endIdx: number) {
   return Array.from(
     { length: endIdx - startIdx + 1 },
     (_, i) => startIdx + i

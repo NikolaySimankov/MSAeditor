@@ -473,18 +473,6 @@ export class Alignment {
   }
 
   /**
-   * Get the number of gaps at each position
-   * @returns an array of gap counts, ordered by position
-   */
-  getGapsPerColumn(): number[] {
-    return Array.from(this.positionalLetterCounts).map(
-      ([position, letterCounts]) => {
-        return !isNaN(letterCounts["-"]) ? letterCounts["-"] : 0;
-      }
-    );
-  }
-
-  /**
    * Get the number of gaps at a specific position
    * @returns the gap counts at the specified position
    */

@@ -652,27 +652,27 @@ export default function App() {
 
     // Build zip with original and/or filled versions
     const hasFilled = contentFilled !== null;
+
+    if (!hasFilled) {
+      // No X replacements — download plain file without any suffix
+      downloadText(contentOriginal, filename);
+      return;
+    }
+
+    // Has replacements — bundle both into a ZIP
     const zipSave = new JSZip();
-    if (!saveXFilledOnly || !hasFilled) {
+    if (!saveXFilledOnly) {
       zipSave.file(filename.replace(/\.fa$/, "_original.fa"), contentOriginal);
     }
-    if (hasFilled) {
-      zipSave.file(filename, contentFilled!);
-    }
-    const fileCount = zipSave.length ?? Object.keys((zipSave as any).files).length;
-    // If only one file and no replacements, skip zip and download directly
-    if (!hasFilled) {
-      downloadText(contentOriginal, filename.replace(/\.fa$/, "_original.fa"));
-    } else {
-      const zipBlob = await zipSave.generateAsync({ type: "blob" });
-      const zipName = filename.replace(/\.fa$/, "_sequences.zip");
-      const url = URL.createObjectURL(zipBlob);
-      const a = document.createElement("a");
-      a.href = url; a.download = zipName;
-      document.body.appendChild(a); a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
+    zipSave.file(filename, contentFilled!);
+    const zipBlob = await zipSave.generateAsync({ type: "blob" });
+    const zipName = filename.replace(/\.fa$/, "_sequences.zip");
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement("a");
+    a.href = url; a.download = zipName;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }, [alignment, excludedRows, xReplacements, saveXFilledOnly, buildFastaForColumns, downloadText]);
 
   /**
@@ -856,10 +856,13 @@ export default function App() {
                 const writable = await (fh as any).createWritable();
                 await writable.write(cnt); await writable.close();
               };
-              if (!saveXFilledOnly || !filledContent) {
-                await writeFasta(origContent, buildFilename(frag.name + "_original"));
-              }
-              if (filledContent) {
+              if (!filledContent) {
+                // No replacements — plain filename, no suffix
+                await writeFasta(origContent, buildFilename(frag.name));
+              } else {
+                if (!saveXFilledOnly) {
+                  await writeFasta(origContent, buildFilename(frag.name + "_original"));
+                }
                 await writeFasta(filledContent, buildFilename(frag.name));
               }
             }
@@ -897,10 +900,13 @@ export default function App() {
           const filledContent = xReplacements.length > 0
             ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
             : null;
-          if (!saveXFilledOnly || !filledContent) {
-            zipFolder.file(buildFilename(frag.name + "_original"), origContent);
-          }
-          if (filledContent) {
+          if (!filledContent) {
+            // No replacements — plain filename, no suffix
+            zipFolder.file(buildFilename(frag.name), origContent);
+          } else {
+            if (!saveXFilledOnly) {
+              zipFolder.file(buildFilename(frag.name + "_original"), origContent);
+            }
             zipFolder.file(buildFilename(frag.name), filledContent);
           }
         }
