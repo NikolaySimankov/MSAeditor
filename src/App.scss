@@ -586,6 +586,21 @@ button.button-link {
   }
 }
 
+.confirm-warn {
+  background: #e65100;
+
+  &:hover {
+    background: #bf360c;
+  }
+}
+
+.duplicate-frags-list {
+  margin: 0 0 14px 18px;
+  padding: 0;
+  font-size: 13px;
+  color: #c62828;
+}
+
 .confirm-no {
   background: #e0e0e0;
   color: #333;

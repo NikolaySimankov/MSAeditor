@@ -159,6 +159,12 @@ export default function App() {
   // Confirmation popup for row removal via double-click
   const [pendingRemoveRow, setPendingRemoveRow] = useState<number | null>(null);
 
+  // Warning dialog when duplicate fragment names are detected before export
+  const [duplicateFragWarning, setDuplicateFragWarning] = useState<{
+    duplicates: string[];
+    proceed: () => void;
+  } | null>(null);
+
   // Edit history (cuts, fragment names, excluded rows)
   const [editHistory, dispatchEdit] = useReducer(editReducer, initialEditHistory);
   const { cutPositions, fragmentNames, cutPositionsB, fragmentNamesB, excludedRows, xReplacements } = editHistory.present;
@@ -168,7 +174,7 @@ export default function App() {
   /** X-residue replacements filled by the user — used during save/export. */
 
   // Autofill-X threshold (robustness % the user must set)
-  const [autofillThreshold, setAutofillThreshold] = useState<number>(70);
+  const [autofillThreshold, setAutofillThreshold] = useState<number>(75);
 
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
@@ -608,6 +614,27 @@ export default function App() {
     const fragsA = buildFrags(cutPositions, fragmentNames);
     const fragsB = showRowB ? buildFrags(cutPositionsB, fragmentNamesB) : [];
 
+    // ── Duplicate-name check (ignore "X" fragments) ────────────────────────
+    const allFragNames = [...fragsA, ...fragsB]
+      .map(f => f.name.trim())
+      .filter(n => n.toUpperCase() !== "X");
+    const nameCounts = allFragNames.reduce((acc, n) => {
+      acc[n] = (acc[n] ?? 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+    const duplicateNames = Object.keys(nameCounts).filter(n => nameCounts[n] > 1);
+
+    if (duplicateNames.length > 0) {
+      setDuplicateFragWarning({
+        duplicates: duplicateNames,
+        proceed: () => doExport(),
+      });
+      return;
+    }
+
+    await doExport();
+    async function doExport() {
+
     const buildFilename = (fragName: string) =>
       `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
 
@@ -699,6 +726,7 @@ export default function App() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    } // end doExport
   }, [
     alignment,
     excludedRows,
@@ -710,6 +738,7 @@ export default function App() {
     sortBy,
     buildFastaForColumns,
     keepFragmentsWithLongX,
+    setDuplicateFragWarning,
   ]);
 
   // Remove / restore currently selected rows
@@ -1147,17 +1176,18 @@ export default function App() {
                   <>
                     <span className="toolbar-separator" />
                     <div className="autofill-x-group">
-                      <label className="autofill-x-label" title="Minimum robustness score (0–100%) for auto-filling X residues">
+                      <label className="autofill-x-label" title="Minimum robustness score (50–100%) for auto-filling X residues">
                         Threshold:
                         <input
-                          type="number"
-                          className="autofill-x-input"
-                          min={0}
+                          type="range"
+                          className="autofill-x-slider"
+                          min={50}
                           max={100}
+                          step={1}
                           value={autofillThreshold}
-                          onChange={(e) => setAutofillThreshold(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                          onChange={(e) => setAutofillThreshold(Number(e.target.value))}
                         />
-                        %
+                        <span className="autofill-x-value">{autofillThreshold}%</span>
                       </label>
                       <button
                         className="button-link toolbar-btn autofill-x-btn"
@@ -1365,6 +1395,44 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* Duplicate fragment name warning */}
+      {duplicateFragWarning && (
+        <div className="confirm-overlay" onClick={() => setDuplicateFragWarning(null)}>
+          <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
+            <p>
+              <strong>Duplicate fragment names detected:</strong>
+            </p>
+            <ul className="duplicate-frags-list">
+              {duplicateFragWarning.duplicates.map(name => (
+                <li key={name}><strong>{name}</strong></li>
+              ))}
+            </ul>
+            <p>
+              Fragments with the same name will overwrite each other in the export.
+              Export anyway?
+            </p>
+            <div className="confirm-buttons">
+              <button
+                className="confirm-btn confirm-yes confirm-warn"
+                onClick={() => {
+                  const proceed = duplicateFragWarning.proceed;
+                  setDuplicateFragWarning(null);
+                  proceed();
+                }}
+              >
+                Export anyway
+              </button>
+              <button
+                className="confirm-btn confirm-no"
+                onClick={() => setDuplicateFragWarning(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };
