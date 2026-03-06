@@ -553,15 +553,15 @@ export default function App() {
     const hasFilled = contentFilled !== null;
     const zipSave = new JSZip();
     if (!saveXFilledOnly || !hasFilled) {
-      zipSave.file(filename, contentOriginal);
+      zipSave.file(filename.replace(/\.fa$/, "_original.fa"), contentOriginal);
     }
     if (hasFilled) {
-      zipSave.file(filename.replace(/\.fa$/, "_filled.fa"), contentFilled!);
+      zipSave.file(filename, contentFilled!);
     }
     const fileCount = zipSave.length ?? Object.keys((zipSave as any).files).length;
     // If only one file and no replacements, skip zip and download directly
     if (!hasFilled) {
-      downloadText(contentOriginal, filename);
+      downloadText(contentOriginal, filename.replace(/\.fa$/, "_original.fa"));
     } else {
       const zipBlob = await zipSave.generateAsync({ type: "blob" });
       const zipName = filename.replace(/\.fa$/, "_sequences.zip");
@@ -654,15 +654,8 @@ export default function App() {
           }
         };
 
-        if (fragsB.length > 0) {
-          // Two layers → write into sub-directories RowA/ and RowB/
-          const folderA = await dirHandle.getDirectoryHandle("RowA", { create: true });
-          const folderB = await dirHandle.getDirectoryHandle("RowB", { create: true });
-          await writeFrags(fragsA, folderA);
-          await writeFrags(fragsB, folderB);
-        } else {
-          await writeFrags(fragsA, dirHandle);
-        }
+        await writeFrags(fragsA, dirHandle);
+        await writeFrags(fragsB, dirHandle);
         return;
       } catch (err: any) {
         if (err?.name === "AbortError") return;
@@ -686,20 +679,16 @@ export default function App() {
           ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
           : null;
         if (!saveXFilledOnly || !filledContent) {
-          zipFolder.file(buildFilename(frag.name), origContent);
+          zipFolder.file(buildFilename(frag.name + "_original"), origContent);
         }
         if (filledContent) {
-          zipFolder.file(buildFilename(frag.name + "_filled"), filledContent);
+          zipFolder.file(buildFilename(frag.name), filledContent);
         }
       }
     };
 
-    if (fragsB.length > 0) {
-      addFragsToZip(fragsA, root.folder("RowA")!);
-      addFragsToZip(fragsB, root.folder("RowB")!);
-    } else {
-      addFragsToZip(fragsA, root);
-    }
+    addFragsToZip(fragsA, root);
+    addFragsToZip(fragsB, root);
 
     const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);

@@ -455,19 +455,20 @@ body {
             white-space: nowrap;
           }
 
-          .autofill-x-input {
-            width: 42px;
-            font-size: 11px;
-            padding: 1px 3px;
-            border: 1px solid #ccc;
-            border-radius: 3px;
-            text-align: center;
-            margin: 0 1px;
+          .autofill-x-slider {
+            width: 80px;
+            margin: 0 4px;
+            cursor: pointer;
+            accent-color: #7c83d1;
+            vertical-align: middle;
+          }
 
-            &:focus {
-              outline: none;
-              border-color: #7c83d1;
-            }
+          .autofill-x-value {
+            font-size: 11px;
+            color: #333;
+            min-width: 30px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
           }
 
           .autofill-x-btn {
