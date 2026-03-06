@@ -17,9 +17,20 @@ export interface ISequence {
   annotations: TAnnotations;
 }
 
-//private functions
+/**
+ * Count character code occurrences across all sequences at every position.
+ * Operates in character-code space (integers) for performance, then converts
+ * back to string letters before returning.
+ *
+ * @param sequences   Array of aligned sequence strings (all same length).
+ * @param maxSequenceLength Length of each sequence (i.e., alignment width).
+ * @returns An object containing:
+ *   - `allUniqueChars`: all distinct characters found in the alignment.
+ *   - `globalCharCodeCounts`: total count of each character across the whole alignment.
+ *   - `positionalCharCodeCounts`: per-position count of each character.
+ */
 const countCharacterCodes = (
-  sequences: string[], 
+  sequences: string[],
   maxSequenceLength: number
 ) => {
 
@@ -30,11 +41,11 @@ const countCharacterCodes = (
 
   //COLLECT ALL CHARACTER CODES. Work in character code space as this 
   //is much faster. Convert character codes back to letters at the end.
-  for(
-    let seqIdx = 0, seqsLen = sequences.length; 
-    seqIdx < seqsLen; 
+  for (
+    let seqIdx = 0, seqsLen = sequences.length;
+    seqIdx < seqsLen;
     seqIdx++
-  ){
+  ) {
     const seqStr = sequences[seqIdx];
     //for speed use char codes: https://stackoverflow.com/questions/4434076
     for (
@@ -52,8 +63,8 @@ const countCharacterCodes = (
 
   const allUniqueChars = Object.keys(allUniqueCharCodes).map((
     charCodeStr: string
-  )=>{
-    return String.fromCharCode( parseInt(charCodeStr) );
+  ) => {
+    return String.fromCharCode(parseInt(charCodeStr));
   });
 
   //INITIALIZE a character code version of positional letter counts
@@ -130,7 +141,7 @@ export class Alignment {
   private allUpperAlphaLettersInAlignmentSorted: UpperCaseLetters[];
   private consensus: ISequence;
   private allRepresentedCharacters: string[];
-  private annotationFields: Record<string, {key: string, name: string}>;
+  private annotationFields: Record<string, { key: string, name: string }>;
 
   /**
    * Normalize all values in an object that contains all counts such that
@@ -227,12 +238,12 @@ export class Alignment {
     this.querySequence = overrideQuery
       ? overrideQuery
       : finalInputSequences[0]
-        ? {...finalInputSequences[0]}    //copy of the first sequence
+        ? { ...finalInputSequences[0] }    //copy of the first sequence
         : {
-          sequence: "", 
+          sequence: "",
           annotations: {
-            [DEFAULT_ANNOTATION_FIELDS.ID]:"query",
-            [DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID]:"query",
+            [DEFAULT_ANNOTATION_FIELDS.ID]: "query",
+            [DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID]: "query",
           }
         }; //empty alignment
 
@@ -241,18 +252,18 @@ export class Alignment {
 
     //first check that all sequence lengths are the same
     let sequenceLengths: { [length: string]: boolean } = {};
-    for(
-      let seqIdx = 0, seqsLen = finalInputSequences.length; 
-      seqIdx < seqsLen; 
+    for (
+      let seqIdx = 0, seqsLen = finalInputSequences.length;
+      seqIdx < seqsLen;
       seqIdx++
-    ){
+    ) {
       const seqStr = finalInputSequences[seqIdx].sequence;
       sequenceLengths[seqStr.length] = true;
     }
     if (Object.keys(sequenceLengths).length > 1) {
       throw Error(
         "Alignment sequences must all be the same length, but multiple sequence lengths were observed: " +
-          Object.keys(sequenceLengths).join(", ")
+        Object.keys(sequenceLengths).join(", ")
       );
     }
     //all sequences are the same length
@@ -265,15 +276,15 @@ export class Alignment {
       globalCharCodeCounts, //doesn't include any overridden query
       positionalCharCodeCounts, //doesn't include any overridden query
     } = countCharacterCodes(
-      finalInputSequences.map(iseq=>iseq.sequence),
+      finalInputSequences.map(iseq => iseq.sequence),
       this.maxSequenceLength
     );
 
     //set property and add any overridden query chars to the list.
-    this.allRepresentedCharacters = !overrideQuery  
-      ? allUniqueChars 
+    this.allRepresentedCharacters = !overrideQuery
+      ? allUniqueChars
       : overrideQuery.sequence.split("").reduce((acc, char) => {
-        if(acc.indexOf(char) === -1){
+        if (acc.indexOf(char) === -1) {
           acc = acc + char;
         }
         return acc;
@@ -322,7 +333,7 @@ export class Alignment {
     this.allUpperAlphaLettersInAlignmentSorted = allUniqueChars.reduce((
       acc, letter
     ) => {
-      if(letter.match(/[A-Z]/)){
+      if (letter.match(/[A-Z]/)) {
         acc.push(
           letter as UpperCaseLetters
         );
@@ -359,12 +370,12 @@ export class Alignment {
               return aIsUpperAlpha
                 ? -1
                 : bIsUpperAlpha
-                ? 1
-                : aIsLowerAlpha
-                ? -1
-                : bIsLowerAlpha
-                ? 1
-                : 0;
+                  ? 1
+                  : aIsLowerAlpha
+                    ? -1
+                    : bIsLowerAlpha
+                      ? 1
+                      : 0;
             })
             .map((letter) => letter[0])[0];
         })
@@ -382,12 +393,12 @@ export class Alignment {
         }
       }
     }
-    
-    if(!supressParseTime){
+
+    if (!supressParseTime) {
       console.log(
         "done parsing alignment. took " +
-          (new Date().getTime() - start.getTime()) +
-          "ms"
+        (new Date().getTime() - start.getTime()) +
+        "ms"
       );
     }
   }
@@ -396,7 +407,7 @@ export class Alignment {
    * Returns a list of all of the characters that are used in the alignment.
    * NOTE: also includes characters from any overridden query.
    */
-  getAllRepresentedCharacters(){
+  getAllRepresentedCharacters() {
     return this.allRepresentedCharacters;
   }
 
@@ -428,6 +439,10 @@ export class Alignment {
   getDefaultStyle(): AminoAcidAlignmentStyle {
     return new AminoAcidAlignmentStyle();
   }*/
+  /**
+   * Returns the default amino acid color scheme for this alignment.
+   * @returns The first color scheme in the list of available amino acid color schemes.
+   */
   getDefaultColorScheme(): AminoacidColorSchemeInstance {
     return AminoAcidColorSchemes.list[0];
   }
@@ -498,12 +513,12 @@ export class Alignment {
     return !validLetters
       ? this.globalAlphaLetterCounts
       : Object.keys(this.globalAlphaLetterCounts).reduce((acc, letter) => {
-          //don't normalize, but remove invalid letters
-          if (validLetters.includes(letter)) {
-            acc[letter] = this.globalAlphaLetterCounts[letter];
-          }
-          return acc;
-        }, {} as { [letter: string]: number });
+        //don't normalize, but remove invalid letters
+        if (validLetters.includes(letter)) {
+          acc[letter] = this.globalAlphaLetterCounts[letter];
+        }
+        return acc;
+      }, {} as { [letter: string]: number });
   }
 
   /**
@@ -541,12 +556,12 @@ export class Alignment {
             normalize
               ? Alignment.normalizeLetterCounts(letterCounts, validLetters) // normalize + remove invalid letters
               : Object.keys(letterCounts).reduce((acc2, letter) => {
-                  //don't normalize, but remove invalid letters
-                  if (validLetters!.includes(letter)) {
-                    acc2[letter] = letterCounts[letter];
-                  }
-                  return acc2;
-                }, {} as { [letter: string]: number })
+                //don't normalize, but remove invalid letters
+                if (validLetters!.includes(letter)) {
+                  acc2[letter] = letterCounts[letter];
+                }
+                return acc2;
+              }, {} as { [letter: string]: number })
           );
           return acc;
         },
@@ -652,14 +667,30 @@ export class Alignment {
   }*/
 
 
-  // quick lookup of colors for all letters at each position, i.e.:
-  //   const val = getSequenceColors(...)
-  //   const color = val[posIdx][letter];
-  //TODO: maybe put this into the alignment itself to cache and speed things up, then
-  //      again maybe it isn't necessary. Speed test? Would require retooling the
-  //      canvas alignment and alignment details hooks to no longer allow arbitrary
-  //      sequences.
-  //slow with large alignments - webworker?
+  /**
+   * Compute a per-position colour lookup table for every letter in the alignment.
+   *
+   * Usage:
+   * ```ts
+   * const val = Alignment.getPositionalLetterColors({ ... });
+   * const color = val[posIdx][letter]; // { letter, backgroundColor, letterColor }
+   * ```
+   *
+   * The coloring respects the chosen `positionsToStyle` mode (e.g., ALL,
+   * QUERY, QUERY_DIFF, CONSENSUS, CONSENSUS_DIFF) and the active color scheme.
+   * Positions/letters that are not styled fall back to the UNKNOWN color.
+   *
+   * @param props.allPossibleChars All characters that can appear at any position
+   *                               (may be a superset of those in `sequences`).
+   * @param props.sequences        The aligned sequences to colorize.
+   * @param props.querySequence    The query/reference sequence string.
+   * @param props.consensusSequence The consensus sequence string.
+   * @param props.alignmentType    The alignment type (always AmioAcid currently).
+   * @param props.positionsToStyle Which positions receive styled colors.
+   * @param props.residueColoring  Which coloring mode (e.g., background/letter).
+   * @param props.aaColorScheme    Optional color scheme - defaults to the first available.
+   * @returns A nested object: `{ [posIdx]: { [letter]: { letter, backgroundColor, letterColor } } }`.
+   */
   static getPositionalLetterColors = (props: {
     //precomputed from alignment .. can and will often be larger than is
     //available in "sequences", but this can be expensive
@@ -672,7 +703,7 @@ export class Alignment {
     positionsToStyle: PositionsToStyleInstance;
     residueColoring: ResidueColoringInstance;
     aaColorScheme?: AminoacidColorSchemeInstance;
-  }) =>{
+  }) => {
     const {
       allPossibleChars,
       sequences,
@@ -685,32 +716,34 @@ export class Alignment {
 
     const colorScheme = aaColorScheme;
 
-    if(sequences.length < 1){
+    if (sequences.length < 1) {
       return {};
     }
 
     //iterate all sequences and count unique characters
     const moleculeClass = AminoAcid;
     const UNKNOWN_COLORS = moleculeClass.UNKNOWN.colors.get(
-        colorScheme
-      )!.get(
-        residueColoring
-      )!;
+      colorScheme
+    )!.get(
+      residueColoring
+    )!;
 
-    const toReturn = {} as { [posIdx: number]: { 
-      [letter: string]: {
-        letter: string,
-        backgroundColor: ICombinedColor,
-        letterColor: ICombinedColor
+    const toReturn = {} as {
+      [posIdx: number]: {
+        [letter: string]: {
+          letter: string,
+          backgroundColor: ICombinedColor,
+          letterColor: ICombinedColor
+        }
       }
-    }};
+    };
 
-    for(
+    for (
       var posIdx = 0, seqLen = sequences[0].length;
       posIdx < seqLen;
       posIdx++
-    ){
-      const letterColorsForPosition: { 
+    ) {
+      const letterColorsForPosition: {
         [letter: string]: {
           letter: string,
           backgroundColor: ICombinedColor,
@@ -718,11 +751,11 @@ export class Alignment {
         }
       } = {};
 
-      for(
+      for (
         var lettersIdx = 0, lettersLen = allPossibleChars.length;
         lettersIdx < lettersLen;
         lettersIdx++
-      ){
+      ) {
         const letter = allPossibleChars[lettersIdx];
         const colorIfStyled = moleculeClass.fromSingleLetterCode(letter).colors.get(
           colorScheme
@@ -730,7 +763,7 @@ export class Alignment {
           residueColoring
         )!;
 
-        const finalColor = (positionsToStyle===PositionsToStyle.ALL)
+        const finalColor = (positionsToStyle === PositionsToStyle.ALL)
           ? colorIfStyled
           : (positionsToStyle === PositionsToStyle.QUERY && querySequence[posIdx] === letter) ||
             (positionsToStyle === PositionsToStyle.QUERY_DIFF && querySequence[posIdx] !== letter) ||

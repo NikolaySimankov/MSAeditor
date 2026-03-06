@@ -249,6 +249,22 @@ export function isInXXXXRun(seq: string, col: number): boolean {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Transparent overlay rendered on top of the MSA canvas that enables
+ * interactive filling of ambiguous `X` residues.
+ *
+ * The overlay has `pointer-events: none` everywhere except:
+ *  - The hotspot div placed over each unresolved `X` cell (so hover and click
+ *    events fire without blocking scroll or other interactions).
+ *  - The replacement popup (so the user can click its buttons).
+ *
+ * Coordinate mapping:
+ * The component maintains scroll synchronization with the Redux virtualization
+ * state so that label positions always match the underlying canvas.
+ *
+ * @see `IReplacement` for the shape of applied replacements.
+ * @see `findClosestSequence` for the closest-sequence scoring algorithm.
+ */
 export function XResidueOverlay(props: IXResidueOverlayProps) {
   const {
     alignment, sortedSequences, sortedOrigIndices,
@@ -276,6 +292,14 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   const { scrollX, scrollY } = scrollState;
 
   // ── Cell coords from client position ──────────────────────────────────────
+  /**
+   * Convert a pointer position in client (viewport) coordinates to the
+   * corresponding alignment cell (displayRow, displayCol) and the cell's
+   * top-left position relative to the overlay element.
+   *
+   * Returns `null` when the pointer is outside the overlay, beyond the
+   * sequence dimensions, or when the overlay ref is not yet mounted.
+   */
   const getCellFromClient = useCallback(
     (clientX: number, clientY: number): IXCell | null => {
       const el = overlayRef.current;
@@ -301,6 +325,12 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   );
 
   // ── Check if a cell still has an unresolved X ─────────────────────────────
+  /**
+   * Returns `true` when the cell at `(displayRow, displayCol)` contains an
+   * ambiguous `X` residue that has not yet been filled by the user and is not
+   * part of a run of four or more consecutive `X` characters (which are
+   * considered too ambiguous to fill reliably).
+   */
   const isUnresolvedX = useCallback(
     (displayRow: number, displayCol: number): boolean => {
       const seq = sortedSequences[displayRow];
@@ -336,6 +366,16 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   }, [popup, getCellFromClient, isUnresolvedX]);
 
   // ── Click on hovered X cell ────────────────────────────────────────────────
+  /**
+   * Open the replacement popup for the X cell that was clicked.
+   *
+   * Computes the closest candidate sequence and the consensus residue at the
+   * clicked column, then stores that information in `popup` state so the
+   * popup can render the two replacement options.
+   *
+   * Stops event propagation so the click does not bubble to the underlying
+   * canvas or trigger an outside-click handler prematurely.
+   */
   const handleCellClick = useCallback(
     (e: React.MouseEvent, cell: IXCell) => {
       e.stopPropagation();
@@ -361,6 +401,17 @@ export function XResidueOverlay(props: IXResidueOverlayProps) {
   }, [popup]);
 
   // ── Apply replacement locally (no parent callback) ────────────────────────
+  /**
+   * Record the chosen replacement residue for the currently open popup cell
+   * and close the popup.
+   *
+   * Any previous replacement for the same `(displayRow, displayCol)` is
+   * removed before the new one is added, ensuring at most one replacement
+   * per cell. The updated list is passed to `onReplacementsChange` so the
+   * parent (AlignmentViewerHook) can own and persist the state.
+   *
+   * @param residue The single-letter amino acid code chosen by the user.
+   */
   const applyReplacement = useCallback(
     (residue: string) => {
       if (!popup) return;

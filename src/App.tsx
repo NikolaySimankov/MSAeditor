@@ -48,6 +48,24 @@ type EditAction =
   | { type: "RESET_LAYER_B" }
   | { type: "SET_X_REPLACEMENTS"; replacements: IReplacement[] };
 
+/**
+ * Pure reducer that manages the edit history (undo/redo stack) for cut
+ * positions, fragment names, excluded rows, and X-residue replacements.
+ *
+ * Supported actions:
+ * - `TOGGLE_CUT`         – add or remove a cut after a given column on layer A or B.
+ * - `RENAME_FRAGMENT`    – rename the fragment that starts at a given cut key.
+ * - `TOGGLE_ROW_EXCLUDED`– add or remove a row from the exclusion list.
+ * - `UNDO`               – revert to the previous snapshot.
+ * - `REDO`               – reapply the next snapshot.
+ * - `RESET`              – restore the initial (empty) history state.
+ * - `RESET_LAYER_B`      – clear all layer-B cuts and names while keeping layer A.
+ * - `SET_X_REPLACEMENTS` – replace the current set of X-residue substitutions.
+ *
+ * @param state  Current history state.
+ * @param action One of the `EditAction` union members.
+ * @returns Updated history with past/present/future stacks maintained.
+ */
 function editReducer(state: IEditHistory, action: EditAction): IEditHistory {
   const applyPresent = (next: IEditSnapshot): IEditHistory => ({
     past: [...state.past, state.present],
@@ -119,6 +137,20 @@ const initialEditHistory: IEditHistory = {
   future: [],
 };
 
+/**
+ * Root application component for the MSA Editor.
+ *
+ * Responsibilities:
+ * - Load and display a multiple sequence alignment via `AlignmentViewer`.
+ * - Manage the edit history (cut positions, fragment names, excluded rows,
+ *   X-residue replacements) with undo/redo via `editReducer`.
+ * - Render the settings panel, sequence sidebar, positional axis, barplots,
+ *   and fragment-cut rows.
+ * - Handle keyboard shortcuts (Ctrl+Z / Ctrl+Y for undo/redo, Ctrl+F for
+ *   search).
+ * - Export the edited alignment as a ZIP archive containing per-fragment
+ *   FASTA files and a CSV annotation spreadsheet.
+ */
 export default function App() {
   const triggerShowSearch = React.useRef<() => void | undefined>();
   const triggerSetMotifQuery = React.useRef<((query: string) => void) | undefined>();
@@ -180,6 +212,7 @@ export default function App() {
   /** Whether the second (B) cut row is visible at all. */
   const [showRowB, setShowRowB] = useState<boolean>(false);
 
+  /** Hide the settings panel. Passed to `useAV2Settings` as the close callback. */
   const hideSettingsFn = useCallback(() => {
     setState({
       ...state,
@@ -224,19 +257,24 @@ export default function App() {
     prevAlignmentRef.current = alignment;
   }, [alignment]);
 
+  /** Toggle a cut position on the currently active layer (A or B). */
   const handleCutToggle = useCallback((afterCol: number) => {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol, layer: activeLayer });
   }, [activeLayer]);
 
+  /** Toggle a cut position specifically on layer B (regardless of active layer). */
   const handleCutToggleB = useCallback((afterCol: number) => {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol, layer: "B" });
   }, []);
 
+  /** Add or remove a row from the exclusion list. Excluded rows are hidden from the display alignment and from exported FASTA files. */
   const handleToggleRowExcluded = useCallback((rowIdx: number) => {
     dispatchEdit({ type: "TOGGLE_ROW_EXCLUDED", rowIdx });
   }, []);
 
+  /** Revert the last edit; no-op when the undo stack is empty. */
   const handleUndo = useCallback(() => dispatchEdit({ type: "UNDO" }), []);
+  /** Reapply the next edit; no-op when the redo stack is empty. */
   const handleRedo = useCallback(() => dispatchEdit({ type: "REDO" }), []);
 
   // ── Display alignment: filter excluded rows + strip all-gap columns ──────────
@@ -327,7 +365,12 @@ export default function App() {
     };
   }, [alignment, excludedRows]);
 
-  // Scroll the MSA viewport to center on a given original-index row
+  /**
+   * Scroll the MSA viewport vertically so that the given original-index row
+   * is centred in the visible area.
+   *
+   * @param seqIdx Original (pre-filter) row index in the full alignment.
+   */
   const scrollToRow = useCallback((seqIdx: number) => {
     const displayIdx = origToDisplayIdx.get(seqIdx);
     if (!displayAlignment || displayIdx === undefined) return;
@@ -376,7 +419,13 @@ export default function App() {
     }
   }, [displayAlignment, sortBy, xReplacements, autofillThreshold]);
 
-  // Scroll the MSA viewport to centre on a fragment column range
+  /**
+   * Scroll the MSA viewport horizontally so that a fragment's column range is
+   * centred in the visible area.
+   *
+   * @param startCol Inclusive start column of the fragment (display space).
+   * @param endCol   Inclusive end column of the fragment (display space).
+   */
   const handleFragmentSelect = useCallback((startCol: number, endCol: number) => {
     if (!displayAlignment) return;
     const virtId = `x_viewport_virtualization_${displayAlignment.getUUID()}`;
@@ -392,7 +441,10 @@ export default function App() {
     }
   }, [displayAlignment]);
 
-  // Single-click on a sequence: replace selection with just that row
+  /**
+   * Replace the current row selection with the single clicked row.
+   * Passing `null` clears the selection.
+   */
   const handleSequenceSelect = useCallback((seqIdx: number | null) => {
     if (seqIdx === null) {
       setSelectedRows([]);
@@ -401,12 +453,16 @@ export default function App() {
     setSelectedRows([seqIdx]);
   }, []);
 
-  // Multi-select: set the entire selection to the given array of rows
+  /** Replace the entire row selection with the supplied array of indices. */
   const handleSequenceMultiSelect = useCallback((seqIdxs: number[]) => {
     setSelectedRows(seqIdxs);
   }, []);
 
-  // Shift+Click on a row in the annotations: extend selection range
+  /**
+   * Extend the current row selection to include all rows from the last
+   * selected row (anchor) to `seqIdx`, inclusive, then union with the
+   * existing selection.
+   */
   const handleRowShiftClick = useCallback((seqIdx: number) => {
     setSelectedRows(prev => {
       if (prev.length === 0) return [seqIdx];
@@ -422,6 +478,11 @@ export default function App() {
     });
   }, []);
 
+  /**
+   * Respond to a motif hit selection in the sequence sidebar.
+   * Highlights the matched column range in the MSA and scrolls the
+   * horizontal viewport to centre on it. Passing `null` clears the highlight.
+   */
   const handleMotifHitSelect = useCallback((hit: IMotifHitInfo | null) => {
     if (!hit) {
       setHighlightColumnRange(undefined);
@@ -448,7 +509,10 @@ export default function App() {
     }
   }, [displayAlignment]);
 
-  // Map selected rows from original indices to display indices
+  /**
+   * Map the display-space highlighted row indices back from original alignment
+   * indices. Returns `undefined` when no rows are selected.
+   */
   const displayHighlightRows = useMemo(() => {
     if (selectedRows.length === 0) return undefined;
     const mapped: number[] = [];
@@ -462,8 +526,31 @@ export default function App() {
   //
   // MSA editing: save / export helpers
   //
+  /**
+   * Minimum number of non-gap residues a sequence must have in the exported
+   * column range to be included in an exported FASTA file. Sequences with
+   * fewer residues are silently skipped and counted in the console log.
+   */
   const MIN_RESIDUES_FOR_EXPORT = 30;
 
+  /**
+   * Extract a FASTA-formatted string for a column range of the alignment.
+   *
+   * Steps:
+   * 1. Iterates all sequences in the chosen `sortBy` order.
+   * 2. Skips rows in `excludedSet`.
+   * 3. Slices columns `[startCol, endCol]` (inclusive).
+   * 4. Optionally applies X-residue `appliedReplacements`.
+   * 5. Strips gap characters unless `keepMsaFormat` is enabled.
+   * 6. Skips sequences with 6+ consecutive Xs (unless `keepFragmentsWithLongX`).
+   * 7. Skips sequences shorter than `MIN_RESIDUES_FOR_EXPORT` non-gap residues.
+   *
+   * @param startCol            Inclusive start column (original alignment space).
+   * @param endCol              Inclusive end column (original alignment space).
+   * @param excludedSet         Set of original row indices to exclude from output.
+   * @param appliedReplacements Optional X-residue replacements to bake into the output.
+   * @returns A FASTA string (`>id\nsequence\n...`).
+   */
   const buildFastaForColumns = useCallback((
     startCol: number, endCol: number, excludedSet: Set<number>,
     appliedReplacements?: IReplacement[]
@@ -523,6 +610,12 @@ export default function App() {
     return lines.join("\n");
   }, [alignment, sortBy, keepMsaFormat]);
 
+  /**
+   * Trigger a browser download of a plain-text string as a file.
+   *
+   * @param text     The text content to write to the file.
+   * @param filename The suggested filename for the download.
+   */
   const downloadText = useCallback((text: string, filename: string) => {
     const blob = new Blob([text], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -535,6 +628,17 @@ export default function App() {
     URL.revokeObjectURL(url);
   }, []);
 
+  /**
+   * Save the full (non-fragmented) alignment as a FASTA file.
+   *
+   * When X-replacements have been recorded two versions are saved inside a ZIP:
+   *  - `*_original.fa`: the alignment as-is (no X replacements applied).
+   *  - `*.fa`:          the alignment with every user replacement applied.
+   *
+   * If `saveXFilledOnly` is enabled only the filled version is included.
+   * When there are no replacements a single `.fa` file is downloaded directly
+   * (no ZIP wrapper).
+   */
   const handleSave = useCallback(async () => {
     if (!alignment) return;
     const excludedSet = new Set(excludedRows);
@@ -571,6 +675,22 @@ export default function App() {
     }
   }, [alignment, excludedRows, xReplacements, saveXFilledOnly, buildFastaForColumns, downloadText]);
 
+  /**
+   * Export each fragment (defined by the layer-A and layer-B cut rows) as a
+   * separate FASTA file, bundled together with a TSV cleavage-site table.
+   *
+   * When the File System Access API is available the user is prompted for a
+   * folder and files are written directly to disk; otherwise everything is
+   * bundled into a ZIP archive and downloaded via a blob URL.
+   *
+   * Fragment names that match the letter "X" (case-insensitive) are treated as
+   * exclusion markers and are omitted from the output. Fragments where every
+   * non-excluded sequence contains 6+ consecutive Xs are also skipped unless
+   * `keepFragmentsWithLongX` is enabled.
+   *
+   * If duplicate fragment names are detected the user is shown a confirmation
+   * dialog (via `setDuplicateFragWarning`) before the export proceeds.
+   */
   const handleExportFragments = useCallback(async () => {
     if (!alignment) return;
     const numCols = alignment.getSequenceLength();
@@ -615,193 +735,193 @@ export default function App() {
     await doExport();
     async function doExport() {
 
-    const buildFilename = (fragName: string) =>
-      `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
+      const buildFilename = (fragName: string) =>
+        `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
 
-    const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
+      const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
 
-    /**
-     * Build a TSV cleavage-site table.
-     *
-     * Columns: filename | FragA/FragB | FragB/FragC | …
-     * Rows: one per non-excluded sequence (gaps stripped).
-     *   Cell = last-5-residues-of-left-frag / first-residue-of-right-frag
-     *   Blank when the sequence has no non-gap residues on either side of the cut.
-     *
-     * "X" fragments and fragments excluded by name are still used as neighbours
-     * (the cut is between real fragments too), but their own column is shown.
-     * Cuts between two fragments that are both X-excluded have no column.
-     */
-    /**
-     * Build a single TSV cleavage-site table combining Row A and (optionally) Row B.
-     * Row A cut-site columns come first, then Row B columns.
-     * Each data row is one sequence; the filename column uses baseName.
-     */
-    const buildCleavageSiteTable = (
-      fragsA: Array<{ name: string; startCol: number; endCol: number }>,
-      fragsB: Array<{ name: string; startCol: number; endCol: number }>
-    ): string => {
-      type CutPair = {
-        header: string;
-        leftFrag: typeof fragsA[0];
-        rightFrag: typeof fragsA[0];
-      };
-
-      const makePairs = (frags: typeof fragsA): CutPair[] => {
-        const pairs: CutPair[] = [];
-        for (let i = 0; i < frags.length - 1; i++) {
-          const left = frags[i];
-          const right = frags[i + 1];
-          if (isExcludedByName(left.name) && isExcludedByName(right.name)) continue;
-          pairs.push({ header: `${left.name}/${right.name}`, leftFrag: left, rightFrag: right });
-        }
-        return pairs;
-      };
-
-      const pairsA = makePairs(fragsA);
-      const pairsB = makePairs(fragsB);
-      const allPairs = [...pairsA, ...pairsB];
-      if (allPairs.length === 0) return "";
-
-      const sequences = alignment!.getSequences(sortBy);
-      const tsv: string[][] = [];
-      tsv.push(["filename", ...allPairs.map(p => p.header)]);
-
-      sequences.forEach((seq, seqIdx) => {
-        if (excludedSet.has(seqIdx)) return;
-
-        // Apply X replacements to the full sequence string
-        let fullSeq = seq.sequence;
-        if (xReplacements.length > 0) {
-          const arr = fullSeq.split("");
-          for (const r of xReplacements) {
-            if (r.displayRow === seqIdx) arr[r.displayCol] = r.residue;
-          }
-          fullSeq = arr.join("");
-        }
-
-        const cells: string[] = [baseName];
-        let hasAnyData = false;
-
-        for (const { leftFrag, rightFrag } of allPairs) {
-          const leftResidues = fullSeq.slice(leftFrag.startCol, leftFrag.endCol + 1).replace(/[-\.]/g, "");
-          const rightResidues = fullSeq.slice(rightFrag.startCol, rightFrag.endCol + 1).replace(/[-\.]/g, "");
-          const last5 = leftResidues.slice(-5);
-          const first1 = rightResidues.slice(0, 1);
-
-          if (!last5 || !first1) {
-            cells.push("");
-          } else {
-            cells.push(`${last5}/${first1}`);
-            hasAnyData = true;
-          }
-        }
-
-        if (hasAnyData) tsv.push(cells);
-      });
-
-      if (tsv.length <= 1) return "";
-      return tsv.map(row => row.join("\t")).join("\n");
-    };
-
-    /** Returns true if every non-excluded sequence in the range has 3+ consecutive X. */
-    const fragmentHasLongX = (startCol: number, endCol: number): boolean => {
-      if (keepFragmentsWithLongX) return false; // user wants to keep them
-      const sequences = alignment!.getSequences(sortBy);
-      return sequences.every((seq, seqIdx) => {
-        if (excludedSet.has(seqIdx)) return true; // excluded rows don't count
-        const slice = seq.sequence.slice(startCol, endCol + 1).replace(/[-\.]/g, "");
-        return /X{6,}/i.test(slice);
-      });
-    };
-
-    // ── Direct-folder path (File System Access API) ──────────────────────
-    if (typeof (window as any).showDirectoryPicker === "function") {
-      try {
-        const dirHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ mode: "readwrite" });
-
-        const writeFrags = async (
-          frags: Array<{ name: string; startCol: number; endCol: number }>,
-          folder: FileSystemDirectoryHandle
-        ) => {
-          for (const frag of frags) {
-            if (isExcludedByName(frag.name)) continue;
-            if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-            const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-            const filledContent = xReplacements.length > 0
-              ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
-              : null;
-            const writeFasta = async (cnt: string, fname: string) => {
-              const fh = await folder.getFileHandle(fname, { create: true });
-              const writable = await (fh as any).createWritable();
-              await writable.write(cnt); await writable.close();
-            };
-            if (!saveXFilledOnly || !filledContent) {
-              await writeFasta(origContent, buildFilename(frag.name + "_original"));
-            }
-            if (filledContent) {
-              await writeFasta(filledContent, buildFilename(frag.name));
-            }
-          }
+      /**
+       * Build a TSV cleavage-site table.
+       *
+       * Columns: filename | FragA/FragB | FragB/FragC | …
+       * Rows: one per non-excluded sequence (gaps stripped).
+       *   Cell = last-5-residues-of-left-frag / first-residue-of-right-frag
+       *   Blank when the sequence has no non-gap residues on either side of the cut.
+       *
+       * "X" fragments and fragments excluded by name are still used as neighbours
+       * (the cut is between real fragments too), but their own column is shown.
+       * Cuts between two fragments that are both X-excluded have no column.
+       */
+      /**
+       * Build a single TSV cleavage-site table combining Row A and (optionally) Row B.
+       * Row A cut-site columns come first, then Row B columns.
+       * Each data row is one sequence; the filename column uses baseName.
+       */
+      const buildCleavageSiteTable = (
+        fragsA: Array<{ name: string; startCol: number; endCol: number }>,
+        fragsB: Array<{ name: string; startCol: number; endCol: number }>
+      ): string => {
+        type CutPair = {
+          header: string;
+          leftFrag: typeof fragsA[0];
+          rightFrag: typeof fragsA[0];
         };
 
-        await writeFrags(fragsA, dirHandle);
-        await writeFrags(fragsB, dirHandle);
+        const makePairs = (frags: typeof fragsA): CutPair[] => {
+          const pairs: CutPair[] = [];
+          for (let i = 0; i < frags.length - 1; i++) {
+            const left = frags[i];
+            const right = frags[i + 1];
+            if (isExcludedByName(left.name) && isExcludedByName(right.name)) continue;
+            pairs.push({ header: `${left.name}/${right.name}`, leftFrag: left, rightFrag: right });
+          }
+          return pairs;
+        };
 
-        // Write combined cleavage-site table
-        const table = buildCleavageSiteTable(fragsA, fragsB);
-        if (table) {
-          const fh = await dirHandle.getFileHandle(`${baseName}_cleavage_sites.tsv`, { create: true });
-          const writable = await (fh as any).createWritable();
-          await writable.write(table); await writable.close();
+        const pairsA = makePairs(fragsA);
+        const pairsB = makePairs(fragsB);
+        const allPairs = [...pairsA, ...pairsB];
+        if (allPairs.length === 0) return "";
+
+        const sequences = alignment!.getSequences(sortBy);
+        const tsv: string[][] = [];
+        tsv.push(["filename", ...allPairs.map(p => p.header)]);
+
+        sequences.forEach((seq, seqIdx) => {
+          if (excludedSet.has(seqIdx)) return;
+
+          // Apply X replacements to the full sequence string
+          let fullSeq = seq.sequence;
+          if (xReplacements.length > 0) {
+            const arr = fullSeq.split("");
+            for (const r of xReplacements) {
+              if (r.displayRow === seqIdx) arr[r.displayCol] = r.residue;
+            }
+            fullSeq = arr.join("");
+          }
+
+          const cells: string[] = [baseName];
+          let hasAnyData = false;
+
+          for (const { leftFrag, rightFrag } of allPairs) {
+            const leftResidues = fullSeq.slice(leftFrag.startCol, leftFrag.endCol + 1).replace(/[-\.]/g, "");
+            const rightResidues = fullSeq.slice(rightFrag.startCol, rightFrag.endCol + 1).replace(/[-\.]/g, "");
+            const last5 = leftResidues.slice(-5);
+            const first1 = rightResidues.slice(0, 1);
+
+            if (!last5 || !first1) {
+              cells.push("");
+            } else {
+              cells.push(`${last5}/${first1}`);
+              hasAnyData = true;
+            }
+          }
+
+          if (hasAnyData) tsv.push(cells);
+        });
+
+        if (tsv.length <= 1) return "";
+        return tsv.map(row => row.join("\t")).join("\n");
+      };
+
+      /** Returns true if every non-excluded sequence in the range has 3+ consecutive X. */
+      const fragmentHasLongX = (startCol: number, endCol: number): boolean => {
+        if (keepFragmentsWithLongX) return false; // user wants to keep them
+        const sequences = alignment!.getSequences(sortBy);
+        return sequences.every((seq, seqIdx) => {
+          if (excludedSet.has(seqIdx)) return true; // excluded rows don't count
+          const slice = seq.sequence.slice(startCol, endCol + 1).replace(/[-\.]/g, "");
+          return /X{6,}/i.test(slice);
+        });
+      };
+
+      // ── Direct-folder path (File System Access API) ──────────────────────
+      if (typeof (window as any).showDirectoryPicker === "function") {
+        try {
+          const dirHandle: FileSystemDirectoryHandle = await (window as any).showDirectoryPicker({ mode: "readwrite" });
+
+          const writeFrags = async (
+            frags: Array<{ name: string; startCol: number; endCol: number }>,
+            folder: FileSystemDirectoryHandle
+          ) => {
+            for (const frag of frags) {
+              if (isExcludedByName(frag.name)) continue;
+              if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
+              const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+              const filledContent = xReplacements.length > 0
+                ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
+                : null;
+              const writeFasta = async (cnt: string, fname: string) => {
+                const fh = await folder.getFileHandle(fname, { create: true });
+                const writable = await (fh as any).createWritable();
+                await writable.write(cnt); await writable.close();
+              };
+              if (!saveXFilledOnly || !filledContent) {
+                await writeFasta(origContent, buildFilename(frag.name + "_original"));
+              }
+              if (filledContent) {
+                await writeFasta(filledContent, buildFilename(frag.name));
+              }
+            }
+          };
+
+          await writeFrags(fragsA, dirHandle);
+          await writeFrags(fragsB, dirHandle);
+
+          // Write combined cleavage-site table
+          const table = buildCleavageSiteTable(fragsA, fragsB);
+          if (table) {
+            const fh = await dirHandle.getFileHandle(`${baseName}_cleavage_sites.tsv`, { create: true });
+            const writable = await (fh as any).createWritable();
+            await writable.write(table); await writable.close();
+          }
+          return;
+        } catch (err: any) {
+          if (err?.name === "AbortError") return;
         }
-        return;
-      } catch (err: any) {
-        if (err?.name === "AbortError") return;
       }
-    }
 
-    // ── ZIP fallback ─────────────────────────────────────────────────────
-    const zip = new JSZip();
-    const folderName = `${baseName}_fragments`;
-    const root = zip.folder(folderName)!;
+      // ── ZIP fallback ─────────────────────────────────────────────────────
+      const zip = new JSZip();
+      const folderName = `${baseName}_fragments`;
+      const root = zip.folder(folderName)!;
 
-    const addFragsToZip = (
-      frags: Array<{ name: string; startCol: number; endCol: number }>,
-      zipFolder: JSZip
-    ) => {
-      for (const frag of frags) {
-        if (isExcludedByName(frag.name)) continue;
-        if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
-        const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
-        const filledContent = xReplacements.length > 0
-          ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
-          : null;
-        if (!saveXFilledOnly || !filledContent) {
-          zipFolder.file(buildFilename(frag.name + "_original"), origContent);
+      const addFragsToZip = (
+        frags: Array<{ name: string; startCol: number; endCol: number }>,
+        zipFolder: JSZip
+      ) => {
+        for (const frag of frags) {
+          if (isExcludedByName(frag.name)) continue;
+          if (fragmentHasLongX(frag.startCol, frag.endCol)) continue;
+          const origContent = buildFastaForColumns(frag.startCol, frag.endCol, excludedSet);
+          const filledContent = xReplacements.length > 0
+            ? buildFastaForColumns(frag.startCol, frag.endCol, excludedSet, xReplacements)
+            : null;
+          if (!saveXFilledOnly || !filledContent) {
+            zipFolder.file(buildFilename(frag.name + "_original"), origContent);
+          }
+          if (filledContent) {
+            zipFolder.file(buildFilename(frag.name), filledContent);
+          }
         }
-        if (filledContent) {
-          zipFolder.file(buildFilename(frag.name), filledContent);
-        }
-      }
-    };
+      };
 
-    addFragsToZip(fragsA, root);
-    addFragsToZip(fragsB, root);
+      addFragsToZip(fragsA, root);
+      addFragsToZip(fragsB, root);
 
-    // Add combined cleavage-site table to ZIP
-    const table = buildCleavageSiteTable(fragsA, fragsB);
-    if (table) root.file(`${baseName}_cleavage_sites.tsv`, table);
+      // Add combined cleavage-site table to ZIP
+      const table = buildCleavageSiteTable(fragsA, fragsB);
+      if (table) root.file(`${baseName}_cleavage_sites.tsv`, table);
 
-    const blob = await zip.generateAsync({ type: "blob" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${folderName}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${folderName}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     } // end doExport
   }, [
     alignment,
@@ -817,14 +937,23 @@ export default function App() {
     setDuplicateFragWarning,
   ]);
 
-  // Remove / restore currently selected rows
+  /**
+   * Toggle the exclusion state of every currently selected row.
+   * If all selected rows are already excluded they are restored; otherwise
+   * newly included rows are added to the exclusion list.
+   */
   const handleRemoveSelectedRows = useCallback(() => {
     for (const rowIdx of selectedRows) {
       handleToggleRowExcluded(rowIdx);
     }
   }, [selectedRows, handleToggleRowExcluded]);
 
-  // Exclude multiple rows at once (for sidebar "Remove All" button)
+  /**
+   * Add multiple rows to the exclusion list in a single operation.
+   * Rows that are already excluded are silently skipped.
+   *
+   * @param rowIdxs Array of original row indices to exclude.
+   */
   const handleExcludeMultiple = useCallback((rowIdxs: number[]) => {
     for (const rowIdx of rowIdxs) {
       if (!excludedRows.includes(rowIdx)) {
@@ -833,7 +962,10 @@ export default function App() {
     }
   }, [excludedRows, handleToggleRowExcluded]);
 
-  // Text selection in MSA → set motif search query in sidebar
+  /**
+   * Forward a text selection from the MSA canvas to the sidebar's motif
+   * search box. Called when the user drags/selects letters on the alignment.
+   */
   const handleTextSelected = useCallback((text: string) => {
     if (triggerSetMotifQuery.current) {
       triggerSetMotifQuery.current(text);

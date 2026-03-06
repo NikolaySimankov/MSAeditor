@@ -1,3 +1,8 @@
+/**
+ * Well-known internal annotation field keys. These are prefixed with `@@`
+ * to avoid collisions with user-defined annotation keys from FASTA headers
+ * or Stockholm markup.
+ */
 export enum DEFAULT_ANNOTATION_FIELDS {
   ID = "@@id",
   ACTUAL_ID = "@@actualId",
@@ -12,6 +17,12 @@ export enum DEFAULT_ANNOTATION_FIELDS {
   RIGHT_GAP_COUNT = "@@rightGapCount",
 };
 
+/**
+ * The canonical annotation object attached to every `ISequence`.
+ * Always contains `ID` and `ACTUAL_ID`; all other fields are optional.
+ * Extra key/value pairs from FASTA headers or Stockholm GS lines are
+ * stored as `string | number | undefined` under their original field names.
+ */
 export type TAnnotations = {
   [DEFAULT_ANNOTATION_FIELDS.ID]: string,
   [DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID]: string,
@@ -23,8 +34,8 @@ export type TAnnotations = {
 }
 
 type TAnnotationParser = {
-  pattern: RegExp, 
-  name: string, 
+  pattern: RegExp,
+  name: string,
   toUrl: (actualId: string, matches: RegExpMatchArray) => string,
   parseAnnotations: (actualId: string, desc: string) => Partial<TAnnotations>,
 }
@@ -66,6 +77,14 @@ const SEQUENCE_ANNOTATION_PARSERS: TAnnotationParser[] = [{
   parseAnnotations: parseAnnotationFieldsDefault,
 }];
 
+/**
+ * Format an annotation field name for human-readable display.
+ * Strips leading `@` characters, capitalizes the first letter, and inserts
+ * spaces before camelCase word boundaries.
+ *
+ * @param fieldName A raw annotation key such as `"@@realLength"` or `"GN"`.
+ * @returns A human-readable label such as `"Real Length"`.
+ */
 export function formatFieldName(fieldName: string): string {
   let formattedFieldName: string = fieldName.replace(/@/g, "").trim()
   formattedFieldName = formattedFieldName.charAt(0).toUpperCase() + formattedFieldName.slice(1)
@@ -74,6 +93,14 @@ export function formatFieldName(fieldName: string): string {
   return formattedFieldName
 }
 
+/**
+ * Fallback annotation parser: stores the description string as-is under
+ * the `DESCRIPTION` field. Used when no specialized parser matches the sequence ID.
+ *
+ * @param actualId The canonical sequence identifier (unused by this parser).
+ * @param desc     The raw description text following the identifier.
+ * @returns Partial annotation object containing only `DESCRIPTION` (if non-empty).
+ */
 function parseAnnotationFieldsDefault(actualId: string, desc: string): Partial<TAnnotations> {
   const annotations: Partial<TAnnotations> = {};
   if (desc) {
@@ -83,6 +110,15 @@ function parseAnnotationFieldsDefault(actualId: string, desc: string): Partial<T
   return annotations;
 }
 
+/**
+ * Parse annotation fields from a UniProt-style description string.
+ * Extracts `key=value` pairs (e.g., `OS=Homo sapiens GN=TP53 PE=1 SV=2`) and
+ * stores everything before the first pair as the `DESCRIPTION` field.
+ *
+ * @param actualId The canonical sequence identifier (unused by this parser).
+ * @param desc     The raw description text.
+ * @returns Partial annotation object with individual field values separated out.
+ */
 function parseAnnotationFieldsUniProtStyle(actualId: string, desc: string): Partial<TAnnotations> {
   const annotations: Partial<TAnnotations> = {};
 
@@ -91,7 +127,7 @@ function parseAnnotationFieldsUniProtStyle(actualId: string, desc: string): Part
   if (matches.length > 0) {
     description = desc.substring(0, matches[0].index);
   }
-  
+
   if (description) {
     annotations[DEFAULT_ANNOTATION_FIELDS.DESCRIPTION] = description;
   }
@@ -124,13 +160,23 @@ const UNIPROT_PROTEIN_EXISTENCE: Record<string, string> = {
   5: "Uncertain",
 };
 
+/**
+ * Specialised UniProt/UniRef description parser.
+ * Calls `parseAnnotationFieldsUniProtStyle` and then:
+ *  - Decodes `PE` values to their human-readable protein-existence category.
+ *  - Renames known two-letter UniProt field codes (e.g. `OS`, `GN`) to long-form names.
+ *
+ * @param actualId The canonical sequence identifier (unused by this parser).
+ * @param desc     The raw UniProt description string.
+ * @returns Fully annotated partial object with renamed and decoded fields.
+ */
 function parseAnnotationFieldsFromUniProtDescription(actualId: string, desc: string): Partial<TAnnotations> {
   const annotations = parseAnnotationFieldsUniProtStyle(actualId, desc);
   for (const field of Object.keys(annotations)) {
     if ((field === "PE") && (annotations["PE"] !== undefined) && (annotations["PE"] in UNIPROT_PROTEIN_EXISTENCE)) {
       annotations["PE"] = UNIPROT_PROTEIN_EXISTENCE[annotations["PE"]];
     }
-    
+
     if (field in UNIPROT_FIELD_NAMES) {
       annotations[UNIPROT_FIELD_NAMES[field]] = annotations[field];
       delete annotations[field];
@@ -140,10 +186,25 @@ function parseAnnotationFieldsFromUniProtDescription(actualId: string, desc: str
   return annotations;
 }
 
+/**
+ * Returns `true` if the character is a standard alignment gap character
+ * (`"-"` or `"."`), `false` otherwise.
+ */
 function isGapChar(char: string): boolean {
   return ((char === "-") || (char === "."));
 }
 
+/**
+ * Measure various length statistics for a raw aligned sequence string.
+ *
+ * @param sequenceString An aligned sequence string that may contain gap characters.
+ * @returns An object with:
+ *   - `realLength`:        number of non-gap residues.
+ *   - `alignedLength`:     sequence length excluding leading and trailing gaps.
+ *   - `leftGapCount`:      number of leading gap characters.
+ *   - `internalGapCount`:  number of gap characters between the first and last residue.
+ *   - `rightGapCount`:     number of trailing gap characters.
+ */
 function calcSequenceLength(sequenceString: string) {
   let realLength = 0, gapCount = 0, leftGapCount = 0, internalGapCount = 0, rightGapCount = 0;
   let internal = false;
@@ -175,6 +236,21 @@ function calcSequenceLength(sequenceString: string) {
   };
 }
 
+/**
+ * Build a complete `TAnnotations` object for a single sequence.
+ *
+ * Handles:
+ *  - Parsing Pfam/Stockholm-style `id/start-end` identifiers.
+ *  - Computing gap statistics (`leftGapCount`, `internalGapCount`, etc.).
+ *  - Matching the identifier against known databases (UniProt, UniRef, UniParc,
+ *    MGnify) to derive a hyperlink and to parse the description.
+ *  - Falling back to a generic UniProt-style key=value description parser.
+ *
+ * @param id       Raw sequence identifier as it appears in the alignment file.
+ * @param sequence The aligned sequence string (may contain gap characters).
+ * @param desc     Optional description string from the FASTA header or Stockholm GS line.
+ * @returns A fully-populated `TAnnotations` object.
+ */
 export function parseSequenceAnnotations(id: string, sequence: string, desc?: string): TAnnotations {
   const {
     realLength,
@@ -196,7 +272,7 @@ export function parseSequenceAnnotations(id: string, sequence: string, desc?: st
     [DEFAULT_ANNOTATION_FIELDS.ID]: id,
     [DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID]: actualId,
     [DEFAULT_ANNOTATION_FIELDS.BEGIN]: begin,
-    [DEFAULT_ANNOTATION_FIELDS.END]: end, 
+    [DEFAULT_ANNOTATION_FIELDS.END]: end,
     [DEFAULT_ANNOTATION_FIELDS.LINK]: undefined,
     [DEFAULT_ANNOTATION_FIELDS.REAL_LENGTH]: realLength,
     [DEFAULT_ANNOTATION_FIELDS.ALIGNED_LENGTH]: alignedLength,

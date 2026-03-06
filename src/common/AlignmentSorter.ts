@@ -19,6 +19,15 @@ export const SequenceSorter = (() => {
   // HELPER
   //
   //
+  /**
+   * Compute the Hamming distance between two aligned sequences.
+   * Positions beyond the shorter sequence are treated as differences,
+   * contributing `|len1 - len2|` mismatches.
+   *
+   * @param seq1 First sequence.
+   * @param seq2 Second sequence.
+   * @returns The number of positions at which the two sequences differ.
+   */
   function hammingDistance(seq1: ISequence, seq2: ISequence) {
     const minLength =
       seq1.sequence.length < seq2.sequence.length
@@ -35,6 +44,15 @@ export const SequenceSorter = (() => {
     return distance;
   }
 
+  /**
+   * Compute the cumulative BLOSUM62 alignment score between two sequences.
+   * Positions where either sequence has a character not present in the BLOSUM62
+   * matrix (e.g., lower-case letters or gaps) contribute a score of 0.
+   *
+   * @param seq1 First sequence.
+   * @param seq2 Second sequence.
+   * @returns The BLOSUM62 score summed over all matched positions.
+   */
   function blosumScore(seq1: ISequence, seq2: ISequence) {
     const minLength =
       seq1.sequence.length < seq2.sequence.length
@@ -64,12 +82,14 @@ export const SequenceSorter = (() => {
   //
   const propList = {
 
+    /** Return sequences in the original input order (no sorting). */
     INPUT: {
       key: "as-input",
       description: "As input",
       sortFn: (sequencesAsInput, alignment) => sequencesAsInput
     } satisfies SequenceSorterInstance,
 
+    /** Sort by Hamming distance to the query sequence (closest first). */
     HAMMING_DIST_QUERY: {
       key: "hamming-dist-to-query",
       description: "Hamming distance to query sequence",
@@ -85,6 +105,7 @@ export const SequenceSorter = (() => {
       }
     } satisfies SequenceSorterInstance,
 
+    /** Sort by Hamming distance to the consensus sequence (closest first). */
     HAMMING_DIST_CONSENSUS: {
       key: "hamming-dist-to-consensus",
       description: "Hamming distance to consensus sequence",
@@ -100,6 +121,7 @@ export const SequenceSorter = (() => {
       }
     } satisfies SequenceSorterInstance,
 
+    /** Sort by BLOSUM62 score relative to the query sequence (highest score first). */
     BLOSUM62_SCORE_QUERY: {
       key: "blosum-score-to-query",
       description: "BLOSUM62 score to query sequence",
@@ -115,6 +137,7 @@ export const SequenceSorter = (() => {
       }
     } satisfies SequenceSorterInstance,
 
+    /** Sort by BLOSUM62 score relative to the consensus sequence (highest score first). */
     BLOSUM62_SCORE_CONSENSUS: {
       key: "blosum-score-to-consensus",
       description: "BLOSUM62 score to consensus sequence",

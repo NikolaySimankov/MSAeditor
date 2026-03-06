@@ -39,11 +39,11 @@ export type ICanvasAlignmentTiledProps = {
   tileSize: number;
   positionalLetterColors: {
     [posIdx: number]: {
-        [letter: string]: {
-            letter: string;
-            backgroundColor: ICombinedColor;
-            letterColor: ICombinedColor;
-        };
+      [letter: string]: {
+        letter: string;
+        backgroundColor: ICombinedColor;
+        letterColor: ICombinedColor;
+      };
     };
   };
   sequences: string[];
@@ -51,15 +51,43 @@ export type ICanvasAlignmentTiledProps = {
 }
 
 // eslint-disable-next-line import/no-anonymous-default-export
+/**
+ * Entry point exported from the MSA canvas generation web worker module.
+ *
+ * When called inside a Worker context it registers an `onmessage` handler
+ * that receives an `ICanvasAlignmentTiledProps` payload, generates tiled
+ * `OffscreenCanvas` images for the alignment, and posts the resulting
+ * `ITiledImages` object back to the main thread via `postMessage`.
+ *
+ * Architecture note: the function is wrapped this way so that the module
+ * can be bundled by Webpack and executed via `new Worker(...)` without
+ * requiring a separate worker file. The outer function call wires up the
+ * `self.onmessage` handler at worker initialisation time.
+ */
 export function generateCanvases() {
   // eslint-disable-next-line no-restricted-globals
   self.onmessage = (
-    message: {data: ICanvasAlignmentTiledProps}
+    message: { data: ICanvasAlignmentTiledProps }
   ) => {
-    
+
     //
     // primary function
     //
+    /**
+     * Generate the full set of tiled `OffscreenCanvas` bitmaps for the alignment.
+     *
+     * The alignment is divided into `numXTiles × numYTiles` tiles of at most
+     * `tileSize × tileSize` pixels. Each tile is coloured using the pre-computed
+     * `positionalLetterColors` lookup and, optionally, highlighted positions from
+     * a sequence search result.
+     *
+     * Tiles include `extraPosSeqCount` extra blank pixels on each edge to absorb
+     * Safari sub-pixel rounding errors.
+     *
+     * @param props See `ICanvasAlignmentTiledProps` for a full description of every field.
+     * @returns An `ITiledImages` object containing all tile bitmaps and their
+     *          coordinates in the full alignment world-space.
+     */
     const generateAlignmentTiles = (props: ICanvasAlignmentTiledProps) => {
       const {
         extraPosSeqCount,
@@ -68,22 +96,36 @@ export function generateCanvases() {
         sequences,
         highlightPositionalMatches,
       } = props;
-    
+
       // Generate multiple tiled images from the alignment
       // NOTE: add 2 extra "blank" seq and pos to each returned image to 
       //       account for a safari bug and rounding errors 
       const fullWidth = (sequences.length > 0 ? sequences[0].length : 0) + extraPosSeqCount;
       const fullHeight = (sequences.length) + extraPosSeqCount;
-    
+
+      /**
+       * Write RGBA pixel data for one tile into a flat `Uint8ClampedArray`.
+       *
+       * Iterates over every sequence row and column within the tile, looks up
+       * the pre-computed background color for each residue, and writes the four
+       * RGBA bytes. When a search highlight is active all non-highlighted positions
+       * are rendered at 20% opacity, and matched positions are drawn in the highlight
+       * color at full opacity.
+       *
+       * @param tileImageData Raw pixel buffer obtained from `CanvasRenderingContext2D.getImageData`.
+       * @param width         Width of the tile in pixels (= number of residue columns).
+       * @param height        Height of the tile in pixels (= number of sequence rows).
+       * @param offsets       Zero-based sequence-row and letter-column start indices for this tile.
+       */
       const colorCanvasWithSequences = (
         tileImageData: Uint8ClampedArray | Uint8Array,
         width: number, height: number,
         offsets: { seqY: number; letterX: number }
       ) => {
         let imageDataIdx = 0;
-    
+
         //if we are highlighting 
-        const alpha = !highlightPositionalMatches 
+        const alpha = !highlightPositionalMatches
           ? 255        //completely opaque
           : 0.2 * 255; //somewhat transparant (0 = fully transparant)
         const [seqPosidxsHM, highlightColor] = highlightPositionalMatches
@@ -92,29 +134,29 @@ export function generateCanvases() {
             highlightPositionalMatches.highlightColor
           ]
           : [
-            {} as {[key: string]: number[]}, 
-            {red:255, green:0, blue:0}
+            {} as { [key: string]: number[] },
+            { red: 255, green: 0, blue: 0 }
           ];
-    
+
         for (let seqIdx = 0; seqIdx < height; seqIdx++) {
           const seq = sequences[seqIdx + offsets.seqY];
           const highlightPosIdxs = seqPosidxsHM[seq]
             ? seqPosidxsHM[seq]
             : [];
-    
+
           for (let letterIdx = 0; letterIdx < width; letterIdx++) {
             const posIdx = letterIdx + offsets.letterX;
-            if(seq && seq[posIdx]){ //we add an extra seq/pos on all returned objects to account for rounding errors/safari bug
+            if (seq && seq[posIdx]) { //we add an extra seq/pos on all returned objects to account for rounding errors/safari bug
               const letter = seq[posIdx]
               const colorScheme = positionalLetterColors[posIdx][letter].backgroundColor.rgb;
-      
-              if(highlightPosIdxs.indexOf(posIdx) !== -1){
+
+              if (highlightPosIdxs.indexOf(posIdx) !== -1) {
                 tileImageData[imageDataIdx] = highlightColor.red;
                 tileImageData[imageDataIdx + 1] = highlightColor.green;
                 tileImageData[imageDataIdx + 2] = highlightColor.blue;
                 tileImageData[imageDataIdx + 3] = 255; //alpha between 0 (transparent) and 255 (opaque)
               }
-              else{
+              else {
                 tileImageData[imageDataIdx] = colorScheme.red;
                 tileImageData[imageDataIdx + 1] = colorScheme.green;
                 tileImageData[imageDataIdx + 2] = colorScheme.blue;
@@ -122,13 +164,25 @@ export function generateCanvases() {
               }
               imageDataIdx += 4;
             }
-            else{
+            else {
               imageDataIdx += 4;
             }
           }
         }
       };
-    
+
+      /**
+       * Render a single tile of the alignment into an `OffscreenCanvas` and
+       * return it as a transferable `ImageBitmap`.
+       *
+       * @param tileXNumber      Zero-based column index of this tile.
+       * @param tileYNumber      Zero-based row index of this tile.
+       * @param tileWidth        Pixel width of this tile (may be less than `targetTileWidth` for the last column).
+       * @param tileHeight       Pixel height of this tile (may be less than `targetTileHeight` for the last row).
+       * @param targetTileWidth  Nominal tile width used to compute world-space column offsets.
+       * @param targetTileHeight Nominal tile height used to compute world-space row offsets.
+       * @returns An `ISingleTile` containing the `ImageBitmap` and its world-space coordinates.
+       */
       const generateCanvasForTile = (
         tileXNumber: number,
         tileYNumber: number,
@@ -140,7 +194,7 @@ export function generateCanvases() {
         const tileCanvas = new OffscreenCanvas(tileWidth, tileHeight);
         tileCanvas.height = tileHeight;
         tileCanvas.width = tileWidth;
-    
+
         const offsets = {
           seqY: tileYNumber * targetTileHeight,
           letterX: tileXNumber * targetTileWidth,
@@ -159,12 +213,12 @@ export function generateCanvases() {
           tileCanvas.width,
           tileCanvas.height
         );
-    
+
         //~70% of the time is spent here (2000-3000)ms on large test)
         if (tileImageData && tileCanvasContext) {
           colorCanvasWithSequences(
             tileImageData.data,
-            tileWidth, 
+            tileWidth,
             tileHeight,
             offsets
           );
@@ -180,12 +234,20 @@ export function generateCanvases() {
           image: tileCanvas.transferToImageBitmap(),
         };
       };
-    
-      //slow with large alignments - webworker?
+
+      /**
+       * Divide the full alignment canvas into a grid of tiles and render each one.
+       *
+       * The number of tiles in each direction is determined by `tileSize`. The last
+       * tile in each row/column may be smaller than `tileSize` if the total
+       * dimensions are not evenly divisible.
+       *
+       * @returns The complete `ITiledImages` descriptor for the alignment.
+       */
       const getTiledImages = (): ITiledImages => {
         const targetTileWidth = tileSize;//1000000;
         const targetTileHeight = tileSize;//1000000;
-    
+
         const toreturn = {
           targetTileWidth: targetTileWidth,
           targetTileHeight: targetTileHeight,
@@ -220,15 +282,15 @@ export function generateCanvases() {
             const tiledImage = generateCanvasForTile(
               tileXNumber,
               tileYNumber,
-    
+
               tileXNumber === toreturn.numXTiles - 1 //is this the last tile?
                 ? toreturn.lastTileWidth
                 : targetTileWidth,
-    
+
               tileYNumber === toreturn.numYTiles - 1 //is this the last tile?
                 ? toreturn.lastTileHeight
                 : targetTileHeight,
-    
+
               targetTileWidth,
               targetTileHeight,
             );
@@ -240,12 +302,12 @@ export function generateCanvases() {
       return getTiledImages();
     }
     const toreturn = generateAlignmentTiles({
-        extraPosSeqCount: message.data.extraPosSeqCount,
-        tileSize: message.data.tileSize,
-        positionalLetterColors: message.data.positionalLetterColors,
-        sequences: message.data.sequences,
-        highlightPositionalMatches: message.data.highlightPositionalMatches
-      } as ICanvasAlignmentTiledProps
+      extraPosSeqCount: message.data.extraPosSeqCount,
+      tileSize: message.data.tileSize,
+      positionalLetterColors: message.data.positionalLetterColors,
+      sequences: message.data.sequences,
+      highlightPositionalMatches: message.data.highlightPositionalMatches
+    } as ICanvasAlignmentTiledProps
     );
     postMessage(toreturn);
   };

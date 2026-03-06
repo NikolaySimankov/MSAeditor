@@ -16,7 +16,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 export interface IGenericVirtualizationEditable {
   //ONLY SET BY CALLER - used to enforce only a single controller 
   //container is used for initialization and sizing
-  controllerContainerId: string;  
+  controllerContainerId: string;
 
   //ONLY SET BY CALLER
   cellCount: number;
@@ -28,7 +28,7 @@ export interface IGenericVirtualizationEditable {
   cellSizePx: number;
 
   //CALCULATED AND SET BY CALLER [will be clamped if out of bounds] 
-  worldOffsetPx: number; 
+  worldOffsetPx: number;
 
   //CALCULATED FROM CALLER-PROVIDED PIXEL OFFSET
   hoveredEvent?: {
@@ -40,9 +40,9 @@ export interface IGenericVirtualizationEditable {
 }
 
 type CalculatedOffsetsType = ReturnType<typeof calculateOffsets>;
-export interface IGenericVirtualizationComplete extends 
-  IGenericVirtualizationEditable, 
-  CalculatedOffsetsType {}
+export interface IGenericVirtualizationComplete extends
+  IGenericVirtualizationEditable,
+  CalculatedOffsetsType { }
 
 export interface IGenericVirtualizations {
   [virtualizationUUID: string]: IGenericVirtualizationComplete
@@ -116,6 +116,22 @@ export interface IGenericVirtualizations {
 
 
 
+/**
+ * Calculate all derived virtualization offsets from the editable base props.
+ *
+ * When the full world render fits inside the viewport container the function
+ * returns defaults that render every cell with no offset adjustment.
+ * When the world is larger than the container, it computes:
+ *   - `firstIdxToRender` / `lastIdxToRender`: the slice of cells visible in
+ *     the current scroll window (±1 extra cell for partially-visible leading/
+ *     trailing cells).
+ *   - `offsetForRenderingIdxsOnly`: the sub-pixel offset applied to the
+ *     rendered slice so it visually aligns with the world scroll position.
+ *   - `subsetRenderSizePx`: pixel height/width of the rendered cell slice.
+ *
+ * @param props Editable virtualization state (cell count, sizes, world offset).
+ * @returns The full set of computed offset values to be merged into state.
+ */
 const calculateOffsets = (
   props: IGenericVirtualizationEditable
 ) => {
@@ -146,7 +162,7 @@ const calculateOffsets = (
 
     //the first and last idx to render //adjusted below
     firstIdxToRender: 0,
-    lastIdxToRender: cellCount-1,
+    lastIdxToRender: cellCount - 1,
     numIdxsToRender: cellCount,
 
     //for virtualizaitons that render only the idxs in the viewport container
@@ -157,12 +173,12 @@ const calculateOffsets = (
     //    (lastIdxToRender-firstIdxToRender+1) * cellSize
     subsetRenderSizePx: cellCount * cellSizePx,
   }
-  
-  if (toReturn.worldRenderSizePx > containerSizePx){ 
+
+  if (toReturn.worldRenderSizePx > containerSizePx) {
     //the viewport isn't large enough to fit the entire virtualization 
     //without offsetting - do some math
     const startInMiddleOfCell = worldOffsetPx % cellSizePx !== 0;
-    const endInMiddleOfCell = 
+    const endInMiddleOfCell =
       (worldOffsetPx + containerSizePx) % cellSizePx !== 0;
 
     let firstRenderedCellIdx = Math.ceil(worldOffsetPx / cellSizePx);
@@ -172,7 +188,7 @@ const calculateOffsets = (
       firstRenderedCellIdx -= 1;
     }
     if (
-      endInMiddleOfCell && (firstRenderedCellIdx + numCellsToRender + 1) < 
+      endInMiddleOfCell && (firstRenderedCellIdx + numCellsToRender + 1) <
       cellCount
     ) {
       numCellsToRender += 1;
@@ -180,9 +196,9 @@ const calculateOffsets = (
 
     //edge case: screen height < 1 line or width < 1 column. Show at least one in that case.
     numCellsToRender = (
-      (numCellsToRender < 1) && (cellCount > 0) 
+      (numCellsToRender < 1) && (cellCount > 0)
     )
-      ? 1 
+      ? 1
       : numCellsToRender;
 
     //update return object
@@ -191,7 +207,7 @@ const calculateOffsets = (
     );
     toReturn.subsetRenderSizePx = cellSizePx * numCellsToRender;
     toReturn.firstIdxToRender = firstRenderedCellIdx;
-    toReturn.lastIdxToRender = firstRenderedCellIdx+numCellsToRender-1;
+    toReturn.lastIdxToRender = firstRenderedCellIdx + numCellsToRender - 1;
     toReturn.numIdxsToRender = numCellsToRender;
   }
   return toReturn;
@@ -201,7 +217,15 @@ const calculateOffsets = (
 // Functions for mutating state based on update requests
 //
 
-//called at each update to the main virtualization
+/**
+ * Clamp the world offset to the valid scroll range and then recompute all
+ * derived offset properties in-place on the given virtualization object.
+ *
+ * The maximum allowed offset is `max(0, worldRenderSizePx - containerSizePx)`.
+ * Any value outside this range is clamped before offsets are recalculated.
+ *
+ * @param virtualization The complete virtualization state to mutate in-place.
+ */
 const checkAndFixWorldOffset = (
   virtualization: IGenericVirtualizationComplete
 ) => {
@@ -216,17 +240,17 @@ const checkAndFixWorldOffset = (
   //compute max amount world can be offset - clamp to zero if world smaller 
   //than container
   let axisMaxOffset = axisWorldSize - containerSizePx;
-  axisMaxOffset = axisMaxOffset >= 0 
-    ? axisMaxOffset 
+  axisMaxOffset = axisMaxOffset >= 0
+    ? axisMaxOffset
     : 0;
-  
+
   //clamp update if necessary
   virtualization.worldOffsetPx = worldOffsetPx < 0
     ? 0
     : worldOffsetPx > axisMaxOffset
       ? axisMaxOffset
       : worldOffsetPx;
-  
+
   //attach offsets
   const offsets = calculateOffsets(virtualization);
   virtualization.worldOffsetPx = offsets.worldOffsetPx;
@@ -247,6 +271,13 @@ const genericReducers = {
   //
   //initialization of a new alignment
   //
+  /**
+   * Initialize a brand-new virtualization entry in the Redux store.
+   * If a virtualization with the same ID already exists it is overwritten.
+   *
+   * @param action.payload.virtualizationId Unique string key for this axis.
+   * @param action.payload.virtualization   Initial editable properties.
+   */
   initializeNewVirtualization: (
     state: IGenericVirtualizations,
     action: PayloadAction<{
@@ -270,9 +301,16 @@ const genericReducers = {
   //
   // update cell (row/column) count
   //
+  /**
+   * Update the number of cells (rows or columns) in a virtualization.
+   * Triggers an offset recalculation so the viewport remains valid.
+   *
+   * @param action.payload.virtualizationId The virtualization to update.
+   * @param action.payload.cellCount        The new total cell count.
+   */
   setCellCount: (
     state: IGenericVirtualizations,
-    action: PayloadAction<{ 
+    action: PayloadAction<{
       virtualizationId: string;
       cellCount: number;
     }>
@@ -282,18 +320,26 @@ const genericReducers = {
       cellCount
     } = action.payload;
 
-    if(state[virtualizationId].cellCount !== cellCount){
+    if (state[virtualizationId].cellCount !== cellCount) {
       state[virtualizationId].cellCount = cellCount;
-      checkAndFixWorldOffset( state[virtualizationId] );
+      checkAndFixWorldOffset(state[virtualizationId]);
     }
   },
 
   //
   // update cell size (height/width)
   //
+  /**
+   * Update the pixel size of each individual cell (column width or row height).
+   * The world offset is scaled proportionally so the same relative position
+   * remains visible after the size change.
+   *
+   * @param action.payload.virtualizationId The virtualization to update.
+   * @param action.payload.cellSizePx       New cell size in pixels.
+   */
   setCellSize: (
     state: IGenericVirtualizations,
-    action: PayloadAction<{ 
+    action: PayloadAction<{
       virtualizationId: string;
       cellSizePx: number;
     }>
@@ -303,10 +349,10 @@ const genericReducers = {
       virtualizationId,
     } = action.payload;
 
-    if(state[virtualizationId].cellSizePx !== cellSizePx){
+    if (state[virtualizationId].cellSizePx !== cellSizePx) {
       //recalculate world offset keep it in the same position as it was
       //originally even though the cell size is changing
-      state[virtualizationId].worldOffsetPx = 
+      state[virtualizationId].worldOffsetPx =
         state[virtualizationId].worldOffsetPx /  //original offset
         state[virtualizationId].cellSizePx *     //put into "cell space"
         cellSizePx; //update to new cell size
@@ -319,9 +365,16 @@ const genericReducers = {
   //
   // update cell size (height/width)
   //
+  /**
+   * Update the pixel size of the scrollable viewport container.
+   * Triggers an offset recalculation so the viewport remains valid.
+   *
+   * @param action.payload.virtualizationId The virtualization to update.
+   * @param action.payload.containerSizePx  New container size in pixels.
+   */
   setContainerSize: (
     state: IGenericVirtualizations,
-    action: PayloadAction<{ 
+    action: PayloadAction<{
       virtualizationId: string;
       containerSizePx: number;
     }>
@@ -331,7 +384,7 @@ const genericReducers = {
       containerSizePx,
     } = action.payload;
 
-    if(state[virtualizationId].containerSizePx !== containerSizePx){
+    if (state[virtualizationId].containerSizePx !== containerSizePx) {
       state[virtualizationId].containerSizePx = containerSizePx;
       checkAndFixWorldOffset(state[virtualizationId]);
     }
@@ -340,9 +393,17 @@ const genericReducers = {
   //
   // update cell size (height/width)
   //
+  /**
+   * Scroll the virtualization to a new world offset.
+   * The value is clamped to the valid range `[0, worldRenderSizePx - containerSizePx]`
+   * before being stored.
+   *
+   * @param action.payload.virtualizationId The virtualization to scroll.
+   * @param action.payload.worldOffsetPx    Target scroll position in pixels.
+   */
   setWorldOffset: (
     state: IGenericVirtualizations,
-    action: PayloadAction<{ 
+    action: PayloadAction<{
       virtualizationId: string;
       worldOffsetPx: number;
     }>
@@ -351,7 +412,7 @@ const genericReducers = {
       virtualizationId,
       worldOffsetPx,
     } = action.payload;
-    if(state[virtualizationId].worldOffsetPx !== worldOffsetPx){
+    if (state[virtualizationId].worldOffsetPx !== worldOffsetPx) {
       state[virtualizationId].worldOffsetPx = worldOffsetPx;
       checkAndFixWorldOffset(state[virtualizationId]);
     }
@@ -360,6 +421,17 @@ const genericReducers = {
   //
   //
   //
+  /**
+   * Record the hovered cell based on a mouse offset within the container.
+   * When `mouseContainerOffsetPx` is `undefined` the hover state is cleared.
+   * Computes `cellIdx`, `containerOffsetCellStartPx`, `containerOffsetCellMiddlePx`,
+   * and `containerOffsetCellEndPx` so consumers can position tooltips and
+   * highlight overlays without repeating the math.
+   *
+   * @param action.payload.virtualizationId   The virtualization to update.
+   * @param action.payload.mouseContainerOffsetPx Mouse position (px) inside
+   *   the viewport container, or `undefined` to clear the hover state.
+   */
   setHoveredOffset: (
     state: IGenericVirtualizations,
     action: PayloadAction<{
@@ -372,10 +444,10 @@ const genericReducers = {
       mouseContainerOffsetPx,
     } = action.payload;
 
-    if(mouseContainerOffsetPx === undefined){
+    if (mouseContainerOffsetPx === undefined) {
       state[virtualizationId].hoveredEvent = undefined;
     }
-    else{ //compute what cell the offset refers to
+    else { //compute what cell the offset refers to
       const {
         offsetForRenderingIdxsOnly,
         firstIdxToRender,
@@ -387,22 +459,22 @@ const genericReducers = {
       const mouseOffsetFromFirstIdx = (
         mouseContainerOffsetPx - offsetForRenderingIdxsOnly
       );
-      const numCellsFromStartIdx = Math.floor(mouseOffsetFromFirstIdx/cellSizePx);
+      const numCellsFromStartIdx = Math.floor(mouseOffsetFromFirstIdx / cellSizePx);
       const cellIdxHovered = firstIdxToRender + numCellsFromStartIdx;
-      if(cellIdxHovered > lastIdxToRender){ 
+      if (cellIdxHovered > lastIdxToRender) {
         //don't allow  hover events outside viewport (matters when small)
-        if(hoveredEvent !== undefined){  //only mutate if changed
+        if (hoveredEvent !== undefined) {  //only mutate if changed
           state[virtualizationId].hoveredEvent = undefined;
         }
       }
-      else if(!hoveredEvent || hoveredEvent.cellIdx !== cellIdxHovered){ //only mutate if changed
+      else if (!hoveredEvent || hoveredEvent.cellIdx !== cellIdxHovered) { //only mutate if changed
         const startPx = (numCellsFromStartIdx * cellSizePx) + offsetForRenderingIdxsOnly;
 
         state[virtualizationId].hoveredEvent = {
           cellIdx: cellIdxHovered,
           containerOffsetCellStartPx: startPx,
-          containerOffsetCellMiddlePx: startPx+(cellSizePx/2),
-          containerOffsetCellEndPx: startPx+cellSizePx
+          containerOffsetCellMiddlePx: startPx + (cellSizePx / 2),
+          containerOffsetCellEndPx: startPx + cellSizePx
         };
       }
     }
