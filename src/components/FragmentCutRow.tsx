@@ -63,6 +63,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
   } = props;
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState<string>("");
 
   const totalWidth = numColumns * residueWidth;
 
@@ -190,6 +191,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
             onDoubleClick={(e) => {
               e.stopPropagation();
               setEditingKey(frag.cutKey);
+              setEditingName(frag.name);
             }}
           >
             {editingKey === frag.cutKey ? (
@@ -201,12 +203,17 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
                   transform: "translateX(-50%)",
                   pointerEvents: "auto",
                 }}
-                value={frag.name}
-                onChange={(e) => onFragmentRenamed(frag.cutKey, e.target.value)}
-                onBlur={() => setEditingKey(null)}
+                value={editingName}
+                onChange={(e) => setEditingName(e.target.value)}
+                onBlur={() => {
+                  onFragmentRenamed(frag.cutKey, editingName);
+                  setEditingKey(null);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === "Escape")
+                  if (e.key === "Enter" || e.key === "Escape") {
+                    onFragmentRenamed(frag.cutKey, editingName);
                     setEditingKey(null);
+                  }
                 }}
                 autoFocus
               />
@@ -225,7 +232,7 @@ export function FragmentCutRow(props: IFragmentCutRowProps) {
           </div>
         );
       }),
-    [fragments, residueWidth, rowHeightPx, editingKey, onFragmentRenamed, worldOffset, containerSize]
+    [fragments, residueWidth, rowHeightPx, editingKey, editingName, worldOffset, containerSize]
   );
 
   /* ── VirtualizedHorizontalViewer callback ────────────────────────────── */

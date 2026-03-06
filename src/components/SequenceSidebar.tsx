@@ -391,18 +391,12 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
   );
 
   const commitFragRename = useCallback(() => {
-    if (editingFragKey !== null && onFragmentRenamed) {
-      onFragmentRenamed(editingFragKey, editingFragName);
-    }
     setEditingFragKey(null);
-  }, [editingFragKey, editingFragName, onFragmentRenamed]);
+  }, []);
 
   const commitFragRenameB = useCallback(() => {
-    if (editingFragKeyB !== null && onFragmentRenamedB) {
-      onFragmentRenamedB(editingFragKeyB, editingFragNameB);
-    }
     setEditingFragKeyB(null);
-  }, [editingFragKeyB, editingFragNameB, onFragmentRenamedB]);
+  }, []);
 
   const fragConservationColor = (c: number) => {
     // 0 → red, 1 → green (same palette as motif freq)
@@ -659,7 +653,11 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
                                   value={editName}
                                   autoFocus
                                   onClick={(e) => e.stopPropagation()}
-                                  onChange={(e) => setName(e.target.value)}
+                                  onChange={(e) => {
+                                    setName(e.target.value);
+                                    const renameFn = layerLabel === "Row B" ? onFragmentRenamedB : onFragmentRenamed;
+                                    renameFn?.(frag.cutKey, e.target.value);
+                                  }}
                                   onBlur={commit}
                                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") commit(); }}
                                 />

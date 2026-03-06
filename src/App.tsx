@@ -159,7 +159,6 @@ export default function App() {
   // Confirmation popup for row removal via double-click
   const [pendingRemoveRow, setPendingRemoveRow] = useState<number | null>(null);
 
-  // Warning dialog when duplicate fragment names are detected before export
   const [duplicateFragWarning, setDuplicateFragWarning] = useState<{
     duplicates: string[];
     proceed: () => void;
@@ -231,14 +230,6 @@ export default function App() {
 
   const handleCutToggleB = useCallback((afterCol: number) => {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol, layer: "B" });
-  }, []);
-
-  const handleFragmentRenamed = useCallback((cutKey: string, name: string) => {
-    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
-  }, []);
-
-  const handleFragmentRenamedB = useCallback((cutKey: string, name: string) => {
-    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
   }, []);
 
   const handleToggleRowExcluded = useCallback((rowIdx: number) => {
@@ -614,24 +605,14 @@ export default function App() {
     const fragsA = buildFrags(cutPositions, fragmentNames);
     const fragsB = showRowB ? buildFrags(cutPositionsB, fragmentNamesB) : [];
 
-    // ── Duplicate-name check (ignore "X" fragments) ────────────────────────
     const allFragNames = [...fragsA, ...fragsB]
-      .map(f => f.name.trim())
-      .filter(n => n.toUpperCase() !== "X");
-    const nameCounts = allFragNames.reduce((acc, n) => {
-      acc[n] = (acc[n] ?? 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
+      .map(f => f.name.trim()).filter(n => n.toUpperCase() !== "X");
+    const nameCounts = allFragNames.reduce((acc, n) => { acc[n] = (acc[n] ?? 0) + 1; return acc; }, {} as Record<string, number>);
     const duplicateNames = Object.keys(nameCounts).filter(n => nameCounts[n] > 1);
-
     if (duplicateNames.length > 0) {
-      setDuplicateFragWarning({
-        duplicates: duplicateNames,
-        proceed: () => doExport(),
-      });
+      setDuplicateFragWarning({ duplicates: duplicateNames, proceed: () => doExport() });
       return;
     }
-
     await doExport();
     async function doExport() {
 
@@ -822,6 +803,36 @@ export default function App() {
     dispatchEdit({ type: "TOGGLE_CUT", afterCol: origCol, layer: "B" });
   }, [displayColMap]);
 
+  // Rename handlers — must live after displayColMap is computed.
+  // Both the cuts row and sidebar fire with display-space keys; remap to original-space.
+  const handleFragmentRenamed = useCallback((displayKey: string, name: string) => {
+    const cutKey = displayKey === "end"
+      ? "end"
+      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
+  }, [displayColMap]);
+
+  const handleFragmentRenamedB = useCallback((displayKey: string, name: string) => {
+    const cutKey = displayKey === "end"
+      ? "end"
+      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
+  }, [displayColMap]);
+
+  const handleSidebarFragmentRenamed = useCallback((displayKey: string, name: string) => {
+    const cutKey = displayKey === "end"
+      ? "end"
+      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "A" });
+  }, [displayColMap]);
+
+  const handleSidebarFragmentRenamedB = useCallback((displayKey: string, name: string) => {
+    const cutKey = displayKey === "end"
+      ? "end"
+      : String(displayColMap[parseInt(displayKey)] ?? parseInt(displayKey));
+    dispatchEdit({ type: "RENAME_FRAGMENT", cutKey, name, layer: "B" });
+  }, [displayColMap]);
+
   const renderedAlignment = useMemo(() => {
     return !displayAlignment
       ? undefined
@@ -896,6 +907,7 @@ export default function App() {
     zoomLevel,
     cutPositions,
     fragmentNames,
+    fragmentNamesB,
     displayCutPositions,
     displayCutPositionsB,
     showRowB,
@@ -905,6 +917,8 @@ export default function App() {
     handleCutToggleBDisplay,
     handleFragmentRenamed,
     handleFragmentRenamedB,
+    handleSidebarFragmentRenamed,
+    handleSidebarFragmentRenamedB,
     handleSequenceSelect,
     handleRowShiftClick,
     handleTextSelected,
@@ -1356,8 +1370,8 @@ export default function App() {
           onCutToggleB={showRowB ? handleSidebarCutToggleB : undefined}
           numColumns={alignment.getSequenceLength()}
           onFragmentSelect={handleFragmentSelect}
-          onFragmentRenamed={handleFragmentRenamed}
-          onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
+          onFragmentRenamed={handleSidebarFragmentRenamed}
+          onFragmentRenamedB={showRowB ? handleSidebarFragmentRenamedB : undefined}
         />
       )}
 
@@ -1396,37 +1410,22 @@ export default function App() {
         );
       })()}
 
-      {/* Duplicate fragment name warning */}
       {duplicateFragWarning && (
         <div className="confirm-overlay" onClick={() => setDuplicateFragWarning(null)}>
           <div className="confirm-dialog" onClick={(e) => e.stopPropagation()}>
-            <p>
-              <strong>Duplicate fragment names detected:</strong>
-            </p>
+            <p><strong>Duplicate fragment names detected:</strong></p>
             <ul className="duplicate-frags-list">
               {duplicateFragWarning.duplicates.map(name => (
                 <li key={name}><strong>{name}</strong></li>
               ))}
             </ul>
-            <p>
-              Fragments with the same name will overwrite each other in the export.
-              Export anyway?
-            </p>
+            <p>Fragments with the same name will overwrite each other in the export. Export anyway?</p>
             <div className="confirm-buttons">
-              <button
-                className="confirm-btn confirm-yes confirm-warn"
-                onClick={() => {
-                  const proceed = duplicateFragWarning.proceed;
-                  setDuplicateFragWarning(null);
-                  proceed();
-                }}
-              >
+              <button className="confirm-btn confirm-yes confirm-warn"
+                onClick={() => { const p = duplicateFragWarning.proceed; setDuplicateFragWarning(null); p(); }}>
                 Export anyway
               </button>
-              <button
-                className="confirm-btn confirm-no"
-                onClick={() => setDuplicateFragWarning(null)}
-              >
+              <button className="confirm-btn confirm-no" onClick={() => setDuplicateFragWarning(null)}>
                 Cancel
               </button>
             </div>
