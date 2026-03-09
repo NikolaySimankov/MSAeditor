@@ -205,7 +205,7 @@ export default function App() {
   /** X-residue replacements filled by the user — used during save/export. */
 
   // Autofill-X threshold (robustness % the user must set)
-  const [autofillThreshold, setAutofillThreshold] = useState<number>(75);
+  const [autofillThreshold, setAutofillThreshold] = useState<number>(95);
 
   /** Which cut-row layer receives click interactions. */
   const [activeLayer, setActiveLayer] = useState<CutLayerId>("A");
@@ -982,7 +982,7 @@ export default function App() {
             const last5 = leftResidues.slice(-5);
             const first1 = rightResidues.slice(0, 1);
 
-            if (!last5 || !first1) {
+            if (last5.length !== 5 || first1.length !== 1) {
               cells.push("");
             } else {
               cells.push(`${last5}/${first1}`);

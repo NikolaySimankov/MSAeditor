@@ -92,7 +92,7 @@ export function AlignmentFileLoader(props: IAlignmentLoaderProps) {
         id={id}
         type="file"
         className="av2-hidden-file-input"
-        accept=".fa,.fasta,.aln,.sto,.stockholm,.a2m,.zip"
+        accept=".fa,.fasta,.aln-fasta,.aln,.zip"
         ref={fileInput}
         onChange={handleFileUploadInputChange}
       />
