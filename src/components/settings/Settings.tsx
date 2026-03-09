@@ -62,11 +62,14 @@ export default function useAV2Settings(props: {
   //caller needs to respond to this to hide the settings screen
   requestSettingsClose: () => void;
   useUrlAndLocalstorage?: boolean;
+  /** Called when the user picks or drops a .zip file in the file loader. */
+  onZipFile?: (file: File) => void;
 }) {
 
   const {
     requestSettingsClose,
-    useUrlAndLocalstorage = false
+    useUrlAndLocalstorage = false,
+    onZipFile,
   } = props;
 
   const defaultGlobalSettings = useMemo(() => {
@@ -450,6 +453,21 @@ export default function useAV2Settings(props: {
     });
   }, []);
 
+  /**
+   * Load an alignment from a File object using the same processing pipeline
+   * (X-gap filling) as the built-in file loader. Exposed so that App can
+   * trigger a load programmatically (e.g. when opening a ZIP file).
+   */
+  const loadAlignmentFromFile = useCallback((file: File) => {
+    startAlignmentLoading();
+    AlignmentLoader.loadAlignmentFromFile(
+      file,
+      state.removeDuplicateSequences,
+      onAlignmentReceived,
+      onAlignmentLoadError
+    );
+  }, [startAlignmentLoading, state.removeDuplicateSequences, onAlignmentReceived, onAlignmentLoadError]);
+
 
 
   //
@@ -465,11 +483,13 @@ export default function useAV2Settings(props: {
           requestSettingsClose();
         }}
         onFileLoadStart={startAlignmentLoading}
+        onZipFile={onZipFile}
       />
     )
   }, [
     onAlignmentLoadError,
     onAlignmentReceived,
+    onZipFile,
     requestSettingsClose,
     startAlignmentLoading,
     state.removeDuplicateSequences
@@ -704,6 +724,7 @@ export default function useAV2Settings(props: {
             onFileLoadStart={startAlignmentLoading}
             onAlignmentLoaded={onAlignmentReceived}
             onAlignmenLoadError={onAlignmentLoadError}
+            onZipFile={onZipFile}
             removeDuplicateSeqs={state.removeDuplicateSequences}
           />
 
@@ -750,6 +771,7 @@ export default function useAV2Settings(props: {
     alignmentTypeChanged,
     onAlignmentLoadError,
     onAlignmentReceived,
+    onZipFile,
     startAlignmentLoading,
     barplots,
     properties,
@@ -761,6 +783,7 @@ export default function useAV2Settings(props: {
   return {
     currentlySelectedProperties: state,
     dropZoneElement: renderedFileDropZone,
+    loadAlignmentFromFile,
     element: (
       <>
         <div className="settings-holder">

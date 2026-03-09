@@ -20,7 +20,10 @@ export interface IExampleFileProps extends IFileLoaderBasics {
   fileName: string;
 }
 
-export interface IAlignmentLoaderProps extends IFileLoaderBasics {}
+export interface IAlignmentLoaderProps extends IFileLoaderBasics {
+  /** Called instead of the normal alignment loader when the user picks a .zip file. */
+  onZipFile?: (file: File) => void;
+}
 
 
 export function AlignmentFileLoader(props: IAlignmentLoaderProps) {
@@ -29,19 +32,20 @@ export function AlignmentFileLoader(props: IAlignmentLoaderProps) {
     onAlignmentLoaded,
     onFileLoadStart,
     onAlignmenLoadError,
+    onZipFile,
     removeDuplicateSeqs,
   } = props;
 
-  const fileInput  = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
 
   //
   //useCallback methods
   //
   const handleLinkClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
-    e.preventDefault();
-    fileInput.current?.click();
-  }, [fileInput]);
+      e.preventDefault();
+      fileInput.current?.click();
+    }, [fileInput]);
 
   const alignmentLoaded = useCallback((alignment: Alignment) => {
     onAlignmentLoaded(alignment);
@@ -54,38 +58,46 @@ export function AlignmentFileLoader(props: IAlignmentLoaderProps) {
     e: React.FormEvent<HTMLInputElement>
   ) => {
     e.preventDefault();
-    if (fileInput.current && fileInput.current.files) {
-      if (onFileLoadStart) { onFileLoadStart(); }
-      setTimeout(() => {
-        //safari needs this in a timeout, otherwise it runs synchronously?!?
-        const file = fileInput.current!.files![0];
-        AlignmentLoader.loadAlignmentFromFile(
-          file,
-          removeDuplicateSeqs,
-          alignmentLoaded,
-          onAlignmenLoadError
-        );
-      });
+    if (!fileInput.current?.files?.length) return;
+    const file = fileInput.current.files[0];
+    // Route ZIP files to the dedicated handler instead of the alignment parser
+    if (file.name.toLowerCase().endsWith(".zip")) {
+      if (onZipFile) onZipFile(file);
+      fileInput.current.value = "";
+      return;
     }
+    if (onFileLoadStart) { onFileLoadStart(); }
+    setTimeout(() => {
+      //safari needs this in a timeout, otherwise it runs synchronously?!?
+      const f = fileInput.current!.files![0];
+      AlignmentLoader.loadAlignmentFromFile(
+        f,
+        removeDuplicateSeqs,
+        alignmentLoaded,
+        onAlignmenLoadError
+      );
+    });
   }, [
     alignmentLoaded,
-    fileInput, 
+    fileInput,
     onAlignmenLoadError,
     onFileLoadStart,
+    onZipFile,
     removeDuplicateSeqs
   ]);
-  
+
   return (
     <div className="file-upload-input">
       <input
         id={id}
         type="file"
         className="av2-hidden-file-input"
+        accept=".fa,.fasta,.aln,.sto,.stockholm,.a2m,.zip"
         ref={fileInput}
         onChange={handleFileUploadInputChange}
       />
       <button type="button" onClick={handleLinkClick}>
-        Choose File
+        Browse
       </button>
     </div>
   );
@@ -132,13 +144,15 @@ export const AlignmentFileDrop = (props: {
   alignmentLoaded: (alignment: Alignment) => void,
   onAlignmenLoadError: (e: AlignmentLoadError) => void,
   onFileLoadStart?: () => void,
+  onZipFile?: (file: File) => void,
 }) => {
   //inspired by https://stackoverflow.com/questions/38689741
   const {
     alignmentLoaded,
     onAlignmenLoadError,
     removeDuplicateSeqs,
-    onFileLoadStart
+    onFileLoadStart,
+    onZipFile
   } = props;
 
   //
@@ -148,8 +162,8 @@ export const AlignmentFileDrop = (props: {
   const [mouseoverTarget, setMouseoverTarget] = useState(false);
 
   const onDragEnter = useCallback((e: DragEvent | React.DragEvent) => {
-    if (e.dataTransfer?.items.length === 1 && 
-        e.dataTransfer?.types.indexOf('Files') !== -1){
+    if (e.dataTransfer?.items.length === 1 &&
+      e.dataTransfer?.types.indexOf('Files') !== -1) {
       setIsVisible(true);
       e.stopPropagation();
       e.preventDefault();
@@ -175,17 +189,21 @@ export const AlignmentFileDrop = (props: {
     const files = e.dataTransfer?.files;
 
     if (files && files.length > 0 && mouseoverTarget) {
-      if (onFileLoadStart) { onFileLoadStart(); }
-      setTimeout(() => {
-        //safari needs this in a timeout, otherwise it runs synchronously?!?
-        const file = files[0];
-        AlignmentLoader.loadAlignmentFromFile(
-          file,
-          removeDuplicateSeqs,
-          alignmentLoaded,
-          onAlignmenLoadError
-        );
-      });
+      const file = files[0];
+      if (file.name.toLowerCase().endsWith(".zip")) {
+        if (onZipFile) onZipFile(file);
+      } else {
+        if (onFileLoadStart) { onFileLoadStart(); }
+        setTimeout(() => {
+          //safari needs this in a timeout, otherwise it runs synchronously?!?
+          AlignmentLoader.loadAlignmentFromFile(
+            file,
+            removeDuplicateSeqs,
+            alignmentLoaded,
+            onAlignmenLoadError
+          );
+        });
+      }
     }
 
     // Upload files
@@ -194,10 +212,11 @@ export const AlignmentFileDrop = (props: {
     return false;
   }, [
     alignmentLoaded,
-    mouseoverTarget,  
+    mouseoverTarget,
     onAlignmenLoadError,
     onFileLoadStart,
-    removeDuplicateSeqs, 
+    onZipFile,
+    removeDuplicateSeqs,
   ]);
 
   useEffect(() => {
@@ -214,33 +233,33 @@ export const AlignmentFileDrop = (props: {
   }, [onDragEnter, onDragLeave, onDragOver, onDrop]);
 
   return (
-    <div 
+    <div
       id="av2-fileloader-fullpage-id"
       className="av2-fileloader-fullpage"
       style={{
         display: isVisible ? "grid" : "none",
       }}
-      onDragLeave={(e)=>{
-        if (!e.relatedTarget){
+      onDragLeave={(e) => {
+        if (!e.relatedTarget) {
           onDragLeave(e);
         }
         //setMouseoverTarget(false); 
       }}
     >
-      <div 
+      <div
         className="av2-fileloader-dropbox"
         style={{
           opacity: mouseoverTarget ? 1 : .4,
         }}
-        onDragEnter={(e)=>{
+        onDragEnter={(e) => {
           setMouseoverTarget(true);
           onDragEnter(e);
         }}
-        onDragLeave={(e)=>{
-          setMouseoverTarget(false); 
+        onDragLeave={(e) => {
+          setMouseoverTarget(false);
         }}
       >
-       Drop alignment file here to load
+        Drop alignment file here to load
       </div>
     </div>
   );

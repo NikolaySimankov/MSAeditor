@@ -212,9 +212,6 @@ export default function App() {
   /** Whether the second (B) cut row is visible at all. */
   const [showRowB, setShowRowB] = useState<boolean>(false);
 
-  /** Ref for the hidden session-file input. */
-  const sessionFileInputRef = React.useRef<HTMLInputElement>(null);
-
   /** Warning shown when the loaded session's alignment checksum doesn't match. */
   const [sessionChecksumWarning, setSessionChecksumWarning] = useState<{
     proceed: () => void;
@@ -230,9 +227,60 @@ export default function App() {
     state
   ]);
 
+  /**
+   * Ref to the `loadAlignmentFromFile` function returned by the settings hook.
+   * Allows `handleOpenZip` (defined before the hook call) to always invoke
+   * the latest version of the function without creating a circular dependency.
+   */
+  const loadAlignmentFromFileRef = useRef<((file: File) => void) | undefined>(undefined);
+
+  /**
+   * Holds a session parsed from an opened ZIP file. Applied once the
+   * alignment finishes loading (see the useEffect registered after applySession).
+   */
+  const pendingZipSessionRef = useRef<any>(null);
+
+  /**
+   * Open a previously exported ZIP archive and recover both the input
+   * alignment (`input.aln-fasta`) and the editor session (`saved.msawork`).
+   * The session is stored in a ref and applied automatically once the
+   * alignment finishes loading (via `pendingZipSessionRef`).
+   */
+  const handleOpenZip = useCallback(async (file: File) => {
+    try {
+      const zip = await JSZip.loadAsync(file);
+
+      // Extract input alignment
+      const inputEntry = zip.file("input.aln-fasta");
+      if (!inputEntry) {
+        alert("Invalid ZIP: 'input.aln-fasta' not found.");
+        return;
+      }
+      const inputContent = await inputEntry.async("string");
+      const alignmentFile = new File([inputContent], "input.aln-fasta", { type: "text/plain" });
+
+      // Extract session (if present) — stored in a ref so the effect fires
+      // after the alignment loads and the edit state has been reset.
+      const sessionEntry = zip.file("saved.msawork");
+      if (sessionEntry) {
+        try {
+          pendingZipSessionRef.current = JSON.parse(await sessionEntry.async("string"));
+        } catch {
+          console.warn("Could not parse saved.msawork from ZIP.");
+        }
+      }
+
+      // Trigger alignment loading; ZIP-session effect will apply the session afterwards.
+      loadAlignmentFromFileRef.current?.(alignmentFile);
+    } catch (err) {
+      alert("Could not open ZIP file: " + (err as Error).message);
+    }
+  }, []); // stable — uses refs, no direct deps
+
   const settings = useAV2Settings({
     requestSettingsClose: hideSettingsFn,
-    useUrlAndLocalstorage: true
+    useUrlAndLocalstorage: true,
+    onZipFile: handleOpenZip,
   });
 
   const {
@@ -252,6 +300,11 @@ export default function App() {
     keepFragmentsWithLongX,
     saveXFilledOnly,
   } = settings.currentlySelectedProperties;
+
+  /** Programmatic alignment loader exposed by the settings hook. */
+  const { loadAlignmentFromFile } = settings;
+  // Keep the ref current so handleOpenZip (defined above) always calls the latest function.
+  loadAlignmentFromFileRef.current = loadAlignmentFromFile;
 
   //const colorScheme = aaColorScheme;
 
@@ -619,6 +672,23 @@ export default function App() {
   }, [alignment, sortBy, keepMsaFormat]);
 
   /**
+   * Build a FASTA string for the full input alignment (all sequences, gap
+   * characters preserved). Used to create the `input.aln-fasta` entry inside
+   * the exported ZIP so that the ZIP can be reopened by the tool.
+   */
+  const buildFullInputFasta = useCallback((): string => {
+    if (!alignment) return "";
+    const sequences = alignment.getSequences();
+    return sequences.map((seq, seqIdx) => {
+      const id =
+        seq.annotations[DEFAULT_ANNOTATION_FIELDS.ACTUAL_ID] ||
+        seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ||
+        `seq${seqIdx + 1}`;
+      return `>${id}\n${seq.sequence}`; // always with gaps (MSA format)
+    }).join("\n");
+  }, [alignment]);
+
+  /**
    * Trigger a browser download of a plain-text string as a file.
    *
    * @param text     The text content to write to the file.
@@ -720,6 +790,16 @@ export default function App() {
     };
     reader.readAsText(file);
   }, [computeAlignmentChecksum, applySession]);
+
+  // Apply any pending ZIP session once the alignment finishes loading.
+  // Runs after the RESET effect so the session is applied to a clean edit slate.
+  useEffect(() => {
+    if (pendingZipSessionRef.current && alignment) {
+      const session = pendingZipSessionRef.current;
+      pendingZipSessionRef.current = null;
+      applySession(session);
+    }
+  }, [alignment, applySession]);
 
   /**
    * Save the full (non-fragmented) alignment as a FASTA file.
@@ -829,7 +909,7 @@ export default function App() {
     async function doExport() {
 
       const buildFilename = (fragName: string) =>
-        `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}.fa`;
+        `${baseName}_${fragName.replace(/[^a-zA-Z0-9_\-. ]/g, "_")}${keepMsaFormat ? ".aln-fasta" : ".fa"}`;
 
       const isExcludedByName = (name: string) => name.trim().toUpperCase() === "X";
 
@@ -971,6 +1051,21 @@ export default function App() {
             const writable = await (fh as any).createWritable();
             await writable.write(table); await writable.close();
           }
+          // Write input alignment for later recovery
+          const inputFastaFh = await dirHandle.getFileHandle("input.aln-fasta", { create: true });
+          const inputFastaWritable = await (inputFastaFh as any).createWritable();
+          await inputFastaWritable.write(buildFullInputFasta()); await inputFastaWritable.close();
+          // Write session file for later recovery
+          const dirSession = {
+            version: 1,
+            alignmentName: alignment!.getName(),
+            alignmentChecksum: computeAlignmentChecksum(),
+            editState: editHistory.present,
+            viewState: { showRowB, activeLayer, autofillThreshold },
+          };
+          const msaworkFh = await dirHandle.getFileHandle("saved.msawork", { create: true });
+          const msaworkWritable = await (msaworkFh as any).createWritable();
+          await msaworkWritable.write(JSON.stringify(dirSession, null, 2)); await msaworkWritable.close();
           return;
         } catch (err: any) {
           if (err?.name === "AbortError") return;
@@ -980,11 +1075,10 @@ export default function App() {
       // ── ZIP fallback ─────────────────────────────────────────────────────
       const zip = new JSZip();
       const folderName = `${baseName}_fragments`;
-      const root = zip.folder(folderName)!;
+      // Files are placed at the root of the ZIP (no subfolder).
 
       const addFragsToZip = (
-        frags: Array<{ name: string; startCol: number; endCol: number }>,
-        zipFolder: JSZip
+        frags: Array<{ name: string; startCol: number; endCol: number }>
       ) => {
         for (const frag of frags) {
           if (isExcludedByName(frag.name)) continue;
@@ -995,22 +1089,25 @@ export default function App() {
             : null;
           if (!filledContent) {
             // No replacements — plain filename, no suffix
-            zipFolder.file(buildFilename(frag.name), origContent);
+            zip.file(buildFilename(frag.name), origContent);
           } else {
             if (!saveXFilledOnly) {
-              zipFolder.file(buildFilename(frag.name + "_original"), origContent);
+              zip.file(buildFilename(frag.name + "_original"), origContent);
             }
-            zipFolder.file(buildFilename(frag.name), filledContent);
+            zip.file(buildFilename(frag.name), filledContent);
           }
         }
       };
 
-      addFragsToZip(fragsA, root);
-      addFragsToZip(fragsB, root);
+      addFragsToZip(fragsA);
+      addFragsToZip(fragsB);
 
       // Add combined cleavage-site table to ZIP
       const table = buildCleavageSiteTable(fragsA, fragsB);
-      if (table) root.file(`${baseName}_cleavage_sites.tsv`, table);
+      if (table) zip.file(`${baseName}_cleavage_sites.tsv`, table);
+
+      // Save the full input alignment (with gaps) for later recovery
+      zip.file("input.aln-fasta", buildFullInputFasta());
 
       // Save session file into the ZIP
       const session = {
@@ -1020,7 +1117,7 @@ export default function App() {
         editState: editHistory.present,
         viewState: { showRowB, activeLayer, autofillThreshold },
       };
-      root.file(`${baseName}.msawork`, JSON.stringify(session, null, 2));
+      zip.file("saved.msawork", JSON.stringify(session, null, 2));
 
       const blob = await zip.generateAsync({ type: "blob" });
       const url = URL.createObjectURL(blob);
@@ -1042,7 +1139,9 @@ export default function App() {
     showRowB,
     sortBy,
     buildFastaForColumns,
+    buildFullInputFasta,
     keepFragmentsWithLongX,
+    keepMsaFormat,
     setDuplicateFragWarning,
   ]);
 
@@ -1372,18 +1471,14 @@ export default function App() {
                   id="search-button"
                   className="search-button button-link"
                   type="button"
-                  title="Open MSA file"
+                  title="Browse"
                   onClick={() => {
-                    // The AlignmentFileLoader in the settings panel renders a
-                    // hidden <input type="file" id="file-loader">. Clicking it
-                    // programmatically opens the OS file picker without needing
-                    // to duplicate any loading logic here.
                     const fileInput = document.getElementById("file-loader") as HTMLInputElement | null;
                     fileInput?.click();
                   }}
                 >
                   <img
-                    alt="Open MSA file"
+                    alt="Browse"
                     width="16"
                     height="16"
                     src={`${process.env.PUBLIC_URL}/search.svg`}
@@ -1438,40 +1533,6 @@ export default function App() {
                 >
                   &#9986; Export
                 </button>
-
-                {alignment && (
-                  <>
-                    <span className="toolbar-separator" />
-                    <button
-                      className="button-link toolbar-btn"
-                      type="button"
-                      title="Save session (.msawork) — preserves all cuts, fragment names, and excluded rows"
-                      onClick={handleSaveSession}
-                    >
-                      💾 Session
-                    </button>
-                  </>
-                )}
-
-                <button
-                  className="button-link toolbar-btn"
-                  type="button"
-                  title={alignment ? "Load session (.msawork)" : "Load an alignment first, then load a session"}
-                  onClick={() => sessionFileInputRef.current?.click()}
-                >
-                  📂 Session
-                </button>
-                <input
-                  ref={sessionFileInputRef}
-                  type="file"
-                  accept=".msawork,application/json"
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleLoadSession(file);
-                    e.target.value = "";
-                  }}
-                />
 
                 {alignment && (
                   <>
