@@ -31,7 +31,8 @@ body {
   transition: margin-right 0.2s ease;
 
   &.sidebar-open {
-    margin-right: min(380px, 35vw);
+    /* margin-right is set dynamically by React (sidebarWidth state) */
+    transition: margin-right 0.05s ease;
   }
 
   .fullscreen-loading-indicator.hidden {

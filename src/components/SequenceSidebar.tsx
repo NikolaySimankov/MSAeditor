@@ -12,7 +12,7 @@
  * Results are ranked by descending score and the top hits are shown with
  * the consensus sub-sequence and per-position frequency breakdown.
  */
-import React, { useMemo, useState, useCallback, useEffect } from "react";
+import React, { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import "./SequenceSidebar.scss";
 import { Alignment } from "../common/Alignment";
 import { DEFAULT_ANNOTATION_FIELDS } from "../common/Annotations";
@@ -66,6 +66,11 @@ export interface ISequenceSidebarProps {
   onCutToggle?: (afterCol: number) => void;
   /** Called to toggle a cut at a given column — Layer B. */
   onCutToggleB?: (afterCol: number) => void;
+
+  /** Current sidebar width in pixels (controlled by parent). */
+  width?: number;
+  /** Called while user drags the left-edge resize handle. */
+  onWidthChange?: (newWidth: number) => void;
 }
 
 interface IMotifHit {
@@ -194,7 +199,43 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
     onFragmentRenamedB,
     onCutToggle,
     onCutToggleB,
+    width,
+    onWidthChange,
   } = props;
+
+  // ── Resize handle logic ───────────────────────────────────────────────────
+  const resizeDragging = useRef(false);
+  const startXRef = useRef(0);
+  const startWidthRef = useRef(0);
+
+  const handleResizeMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      resizeDragging.current = true;
+      startXRef.current = e.clientX;
+      startWidthRef.current = width ?? 380;
+
+      const onMouseMove = (ev: MouseEvent) => {
+        if (!resizeDragging.current) return;
+        // Sidebar is on the right: dragging left increases width
+        const delta = startXRef.current - ev.clientX;
+        const newWidth = Math.min(800, Math.max(220, startWidthRef.current + delta));
+        onWidthChange?.(newWidth);
+      };
+      const onMouseUp = () => {
+        resizeDragging.current = false;
+        document.removeEventListener("mousemove", onMouseMove);
+        document.removeEventListener("mouseup", onMouseUp);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+      };
+      document.addEventListener("mousemove", onMouseMove);
+      document.addEventListener("mouseup", onMouseUp);
+      document.body.style.cursor = "ew-resize";
+      document.body.style.userSelect = "none";
+    },
+    [width, onWidthChange]
+  );
 
   const [editingFragKey, setEditingFragKey] = React.useState<string | null>(null);
   const [editingFragName, setEditingFragName] = React.useState<string>("");
@@ -406,7 +447,15 @@ export function SequenceSidebar(props: ISequenceSidebarProps) {
   };
 
   return (
-    <div className="sequence-sidebar">
+    <div
+      className="sequence-sidebar"
+      style={width != null ? { width } : undefined}
+    >
+      {/* Left-edge resize handle */}
+      <div
+        className="sidebar-resize-handle"
+        onMouseDown={handleResizeMouseDown}
+      />
       <div className="sequence-sidebar-header">
         <span className="sequence-sidebar-title">Search</span>
       </div>

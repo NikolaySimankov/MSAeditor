@@ -5,6 +5,7 @@
     right: 0;
     width: min(380px, 35vw);
     min-width: 220px;
+    max-width: 800px;
     height: 100vh;
     background: #ffffff;
     border-left: 1px solid #ccc;
@@ -14,6 +15,35 @@
     z-index: 1800;
     font-family: "Consolas", "Menlo", "Monaco", "Courier New", monospace;
     font-size: 13px;
+}
+
+/* Draggable left-edge resize handle */
+.sidebar-resize-handle {
+    position: absolute;
+    top: 0;
+    left: -3px;
+    width: 6px;
+    height: 100%;
+    cursor: ew-resize;
+    z-index: 1801;
+
+    &::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 2px;
+        height: 40px;
+        border-radius: 1px;
+        background: #ccc;
+        transition: background 0.15s, height 0.15s;
+    }
+
+    &:hover::after {
+        background: #888;
+        height: 60px;
+    }
 }
 
 .sequence-sidebar-header {

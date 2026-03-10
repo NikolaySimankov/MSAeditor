@@ -168,16 +168,23 @@ export default function App() {
     showSettings,
   } = state;
 
-  // Always add sidebar-open class since sidebar is permanently visible
+  // ── Sidebar width (resizable) ──
+  const [sidebarWidth, setSidebarWidth] = useState(380);
+
+  // Keep #root margin-right in sync with the sidebar width
   useEffect(() => {
     const root = document.getElementById('root');
     if (root) {
       root.classList.add('sidebar-open');
+      root.style.marginRight = `${sidebarWidth}px`;
     }
     return () => {
-      root?.classList.remove('sidebar-open');
+      if (root) {
+        root.classList.remove('sidebar-open');
+        root.style.marginRight = '';
+      }
     };
-  }, []);
+  }, [sidebarWidth]);
 
   const [highlightColumnRange, setHighlightColumnRange] = useState<
     { startCol: number; endCol: number } | undefined
@@ -1775,6 +1782,8 @@ export default function App() {
       {alignment && (
         <SequenceSidebar
           alignment={alignment}
+          width={sidebarWidth}
+          onWidthChange={setSidebarWidth}
           onHitSelect={handleMotifHitSelect}
           onSequenceSelect={handleSequenceSelect}
           onSequenceMultiSelect={handleSequenceMultiSelect}
