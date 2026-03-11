@@ -1220,6 +1220,40 @@ export default function App() {
     [cutPositionsB, origToDisplayColIdx]
   );
 
+  // Remap fragment names from original column space → display column space
+  // (fragment names are keyed by column numbers, so we must remap the keys)
+  const displayFragmentNames = useMemo(() => {
+    const remapped: Record<string, string> = {};
+    for (const [key, name] of Object.entries(fragmentNames)) {
+      if (key === "end") {
+        remapped["end"] = name;
+      } else {
+        const origCol = parseInt(key);
+        const displayCol = origToDisplayColIdx[origCol];
+        if (displayCol !== undefined && displayCol >= 0) {
+          remapped[String(displayCol)] = name;
+        }
+      }
+    }
+    return remapped;
+  }, [fragmentNames, origToDisplayColIdx]);
+
+  const displayFragmentNamesB = useMemo(() => {
+    const remapped: Record<string, string> = {};
+    for (const [key, name] of Object.entries(fragmentNamesB)) {
+      if (key === "end") {
+        remapped["end"] = name;
+      } else {
+        const origCol = parseInt(key);
+        const displayCol = origToDisplayColIdx[origCol];
+        if (displayCol !== undefined && displayCol >= 0) {
+          remapped[String(displayCol)] = name;
+        }
+      }
+    }
+    return remapped;
+  }, [fragmentNamesB, origToDisplayColIdx]);
+
   // When the viewer fires onCutToggle it gives us a display-space column;
   // translate back to original-space before storing in the reducer.
   const handleCutToggleDisplay = useCallback((displayCol: number) => {
@@ -1303,11 +1337,11 @@ export default function App() {
             highlightRows={displayHighlightRows}
             showFragmentCutRow={true}
             cutPositions={displayCutPositions}
-            fragmentNames={fragmentNames}
+            fragmentNames={displayFragmentNames}
             onCutToggle={handleCutToggleDisplay}
             onFragmentRenamed={handleFragmentRenamed}
             cutPositionsB={showRowB ? displayCutPositionsB : undefined}
-            fragmentNamesB={showRowB ? fragmentNamesB : undefined}
+            fragmentNamesB={showRowB ? displayFragmentNamesB : undefined}
             onCutToggleB={showRowB ? handleCutToggleBDisplay : undefined}
             onFragmentRenamedB={showRowB ? handleFragmentRenamedB : undefined}
             xReplacements={xReplacements}
@@ -1793,9 +1827,9 @@ export default function App() {
           onExcludeMultiple={handleExcludeMultiple}
           setMotifQueryRef={triggerSetMotifQuery}
           cutPositions={displayCutPositions}
-          fragmentNames={fragmentNames}
+          fragmentNames={displayFragmentNames}
           cutPositionsB={showRowB ? displayCutPositionsB : undefined}
-          fragmentNamesB={showRowB ? fragmentNamesB : undefined}
+          fragmentNamesB={showRowB ? displayFragmentNamesB : undefined}
           onCutToggle={handleSidebarCutToggleA}
           onCutToggleB={showRowB ? handleSidebarCutToggleB : undefined}
           numColumns={alignment.getSequenceLength()}
