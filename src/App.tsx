@@ -985,7 +985,7 @@ export default function App() {
             fullSeq = arr.join("");
           }
 
-          const cells: string[] = [baseName];
+          const cells: string[] = [seq.annotations[DEFAULT_ANNOTATION_FIELDS.ID] ?? baseName];
           let hasAnyData = false;
 
           for (const { leftFrag, rightFrag } of allPairs) {
