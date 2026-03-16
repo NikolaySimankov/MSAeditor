@@ -264,18 +264,23 @@ export default function App() {
         return;
       }
       const inputContent = await inputEntry.async("string");
-      const alignmentFile = new File([inputContent], "input.aln-fasta", { type: "text/plain" });
 
-      // Extract session (if present) — stored in a ref so the effect fires
-      // after the alignment loads and the edit state has been reset.
+      // Extract session (if present) to recover the original alignmentName
+      let alignmentName = "input.aln-fasta"; // fallback
       const sessionEntry = zip.file("saved.msawork");
       if (sessionEntry) {
         try {
-          pendingZipSessionRef.current = JSON.parse(await sessionEntry.async("string"));
+          const session = JSON.parse(await sessionEntry.async("string"));
+          pendingZipSessionRef.current = session;
+          if (session.alignmentName) {
+            alignmentName = session.alignmentName;
+          }
         } catch {
           console.warn("Could not parse saved.msawork from ZIP.");
         }
       }
+
+      const alignmentFile = new File([inputContent], alignmentName, { type: "text/plain" });
 
       // Trigger alignment loading; ZIP-session effect will apply the session afterwards.
       loadAlignmentFromFileRef.current?.(alignmentFile);
