@@ -2,8 +2,6 @@
 
 MSA Editor 1.0 is a powerful web-based tool for editing, fragmenting, and analyzing multiple sequence alignments (MSAs). Built as a fork of [Alignment Viewer 2.0](https://github.com/sanderlab/AlignmentViewer2.0), MSA Editor extends the viewer's capabilities with comprehensive editing and export functionality.
 
-
-
 ## Key Features
 
 MSA Editor provides:
