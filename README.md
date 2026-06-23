@@ -15,7 +15,7 @@ MSA Editor provides:
 - **Fragment Export**: Export individual fragments as separate FASTA files with automated cleavage-site analysis
 - **Session Management**: Save and restore editing sessions with full undo/redo support
 - **Multiple Alignment Formats**: Support for FASTA and Stockholm formats
-- **DNA/RNA and Protein Support**: Full support for protein sequences only
+- **Protein Support**: Full support for protein sequences only
 - **Advanced Visualization**: 
   - Sequence logos with customizable styling
   - Consensus sequence display
@@ -29,6 +29,8 @@ MSA Editor provides:
   - Support for both direct folder writes and ZIP archives
 
 ## Getting Started
+
+The MSA Editor is live at http://139.165.240.30/msaeditor/ hosted by ULiège.
 
 ### Installation
 
